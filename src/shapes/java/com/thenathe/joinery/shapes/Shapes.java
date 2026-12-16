@@ -1,0 +1,183 @@
+package com.thenathe.joinery.shapes;
+
+import com.thenathe.joinery.shapes.mixin.StairBlockAccessor;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.fabricmc.fabric.api.event.registry.RegistryEntryAddedCallback;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.WeatheringCopper;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+
+/** Generates the upright shapes from every slab and stairs block, and knows which items form a family. */
+public final class Shapes implements ModInitializer {
+    public static final String MOD_ID = "joinery";
+
+    private static final List<ShapeBlock> GENERATED = new ArrayList<>();
+    private static final Map<Block, List<ShapeBlock>> GENERATED_BY_SOURCE = new IdentityHashMap<>();
+    private static volatile Map<Item, ShapeFamily> families;
+
+    public static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(MOD_ID, path);
+    }
+
+    @Override
+    public void onInitialize() {
+        // Copied first: generating registers more blocks.
+        for (Block block : List.copyOf(BuiltInRegistries.BLOCK.stream().toList())) {
+            generateFor(BuiltInRegistries.BLOCK.getKey(block), block);
+        }
+        // Mods that load later register their slabs and stairs after this one has run.
+        RegistryEntryAddedCallback.event(BuiltInRegistries.BLOCK).register((rawId, id, block) -> generateFor(id, block));
+
+        Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("shapes"), FabricCreativeModeTab.builder()
+                .title(Component.translatable("itemGroup.joinery.shapes"))
+                .icon(() -> new ItemStack(GENERATED.isEmpty() ? Items.OAK_STAIRS : GENERATED.getFirst().asItem()))
+                .displayItems((parameters, output) -> GENERATED.forEach(output::accept))
+                .build());
+        CopperShapes.register();
+        ShapeNetworking.register();
+    }
+
+    private static void generateFor(Identifier id, Block block) {
+        if (block instanceof SlabBlock) {
+            generate(ShapeKind.VERTICAL_SLAB, id, block);
+        } else if (block instanceof StairBlock) {
+            generate(ShapeKind.STEP, id, block);
+            generate(ShapeKind.VERTICAL_STAIRS, id, block);
+            generate(ShapeKind.VERTICAL_STEP, id, block);
+        }
+    }
+
+    private static void generate(ShapeKind kind, Identifier sourceId, Block source) {
+        Identifier id = id(kind.id() + "/" + sourceId.getNamespace() + "/" + sourceId.getPath());
+        BlockBehaviour.Properties properties = BlockBehaviour.Properties.ofFullCopy(source)
+                .setId(ResourceKey.create(Registries.BLOCK, id));
+        ShapeBlock block = createShape(kind, source, properties);
+        Registry.register(BuiltInRegistries.BLOCK, id, block);
+        BlockItem item = new ShapeItem(block, new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id)));
+        Registry.register(BuiltInRegistries.ITEM, id, item);
+        item.registerBlocks(Item.BY_BLOCK, item);
+        GENERATED.add(block);
+        GENERATED_BY_SOURCE.computeIfAbsent(source, key -> new ArrayList<>()).add(block);
+        families = null;
+    }
+
+    private static ShapeBlock createShape(ShapeKind kind, Block source, BlockBehaviour.Properties properties) {
+        if (source instanceof WeatheringCopper) {
+            return kind == ShapeKind.STEP ? new WeatheringStepBlock(source, properties) : new WeatheringShapeBlock(kind, source, properties);
+        }
+        return kind == ShapeKind.STEP ? new StepBlock(source, properties) : new ShapeBlock(kind, source, properties);
+    }
+
+    public static List<ShapeBlock> generated() {
+        return GENERATED;
+    }
+
+    public static List<ShapeBlock> generatedFrom(Block source) {
+        return GENERATED_BY_SOURCE.getOrDefault(source, List.of());
+    }
+
+    public static BlockState baseOfStairs(Block stairs) {
+        return ((StairBlockAccessor) stairs).joinery$baseState();
+    }
+
+    /** The family an item belongs to, or null. A family always has at least two shapes. */
+    public static ShapeFamily familyOf(Item item) {
+        Map<Item, ShapeFamily> known = families;
+        if (known == null) {
+            known = findFamilies();
+            families = known;
+        }
+        return known.get(item);
+    }
+
+    private static Map<Item, ShapeFamily> findFamilies() {
+        Map<Block, ShapeFamily> byBase = new HashMap<>();
+        Map<Identifier, ShapeFamily> byStairsId = new HashMap<>();
+        List<ShapeFamily> all = new ArrayList<>();
+        for (Block block : BuiltInRegistries.BLOCK) {
+            if (block instanceof StairBlock && hasItem(block)) {
+                Block base = baseOfStairs(block).getBlock();
+                ShapeFamily family = byBase.get(base);
+                // Two kinds of stairs can share a base block; the second gets a family without that base.
+                if (family == null || family.get(ShapeKind.STAIRS) != null) {
+                    family = new ShapeFamily();
+                    all.add(family);
+                    if (byBase.putIfAbsent(base, family) == null && hasItem(base)) {
+                        family.put(ShapeKind.BLOCK, base.asItem());
+                    }
+                }
+                family.put(ShapeKind.STAIRS, block.asItem());
+                addGenerated(family, block);
+                byStairsId.put(BuiltInRegistries.BLOCK.getKey(block), family);
+            }
+        }
+        for (Block block : BuiltInRegistries.BLOCK) {
+            boolean slab = block instanceof SlabBlock;
+            if (!slab && !(block instanceof WallBlock) || !hasItem(block)) {
+                continue;
+            }
+            Identifier id = BuiltInRegistries.BLOCK.getKey(block);
+            String stem = ShapeNames.stem(id.getPath(), slab ? "_slab" : "_wall");
+            ShapeFamily family = stem == null ? null : byStairsId.get(id.withPath(stem + "_stairs"));
+            if (family == null) {
+                Block base = stem == null ? null : findBase(id, stem);
+                family = base == null ? new ShapeFamily() : byBase.computeIfAbsent(base, key -> new ShapeFamily());
+                if (base != null) {
+                    family.put(ShapeKind.BLOCK, base.asItem());
+                }
+                if (!all.contains(family)) {
+                    all.add(family);
+                }
+            }
+            family.put(slab ? ShapeKind.SLAB : ShapeKind.WALL, block.asItem());
+            addGenerated(family, block);
+        }
+        Map<Item, ShapeFamily> byItem = new IdentityHashMap<>();
+        for (ShapeFamily family : all) {
+            if (family.items().size() > 1) {
+                family.items().values().forEach(item -> byItem.putIfAbsent(item, family));
+            }
+        }
+        return byItem;
+    }
+
+    private static void addGenerated(ShapeFamily family, Block source) {
+        for (ShapeBlock block : generatedFrom(source)) {
+            family.put(block.kind(), block.asItem());
+        }
+    }
+
+    private static Block findBase(Identifier id, String stem) {
+        for (String name : ShapeNames.baseCandidates(stem)) {
+            Block block = BuiltInRegistries.BLOCK.getOptional(id.withPath(name)).orElse(null);
+            if (block != null && hasItem(block)) {
+                return block;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasItem(Block block) {
+        return block.asItem() != Items.AIR;
+    }
+}

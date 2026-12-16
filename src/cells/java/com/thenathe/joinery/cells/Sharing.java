@@ -1,0 +1,86 @@
+package com.thenathe.joinery.cells;
+
+import com.thenathe.joinery.shapes.ShapeBlock;
+import com.thenathe.joinery.shapes.Shapes;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.BaseRailBlock;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CakeBlock;
+import net.minecraft.world.level.block.DiodeBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
+import net.minecraft.world.level.block.Fallable;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.WeatheringCopper;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+/**
+ * Which blocks may share a space. Parts are decoration: a block that does something when used, powered or ticked
+ * would stop doing it, so those stay out. The tags overrule the measuring either way.
+ */
+public final class Sharing {
+    public static final TagKey<Block> ALWAYS = TagKey.create(Registries.BLOCK, Shapes.id("can_share"));
+    public static final TagKey<Block> NEVER = TagKey.create(Registries.BLOCK, Shapes.id("cannot_share"));
+
+    private Sharing() {}
+
+    public static boolean canShare(BlockState state) {
+        if (state.is(NEVER) || state.isAir() || state.hasBlockEntity() || state.getBlock().asItem() == Items.AIR) {
+            return false;
+        }
+        VoxelShape shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+        if (shape.isEmpty() || Block.isShapeFullBlock(shape)) {
+            return false;
+        }
+        return state.is(ALWAYS) || isStructural(state) || !doesSomething(state);
+    }
+
+    /** Like {@link #canShare}, without the tags, which aren't known yet while models load. May say yes too often. */
+    public static boolean couldShare(BlockState state) {
+        return !state.isAir() && !state.hasBlockEntity()
+                && !Block.isShapeFullBlock(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()));
+    }
+
+    /** Pieces you build with: they keep to their exact halves and quarters and never move to a slot. */
+    public static boolean isStructural(BlockState state) {
+        Block block = state.getBlock();
+        return block instanceof SlabBlock || block instanceof StairBlock || block instanceof ShapeBlock;
+    }
+
+    private static boolean doesSomething(BlockState state) {
+        Block block = state.getBlock();
+        return state.isSignalSource()
+                || state.isRandomlyTicking() && !(block instanceof WeatheringCopper)
+                || block instanceof EntityBlock
+                || block instanceof Fallable
+                || block instanceof DoorBlock
+                || block instanceof TrapDoorBlock
+                || block instanceof FenceGateBlock
+                || block instanceof BedBlock
+                || block instanceof CakeBlock
+                || block instanceof DiodeBlock
+                || block instanceof RedstoneWireBlock
+                || block instanceof BaseRailBlock
+                || block instanceof BasePressurePlateBlock
+                || block instanceof FaceAttachedHorizontalDirectionalBlock
+                || block instanceof LadderBlock
+                || block instanceof VineBlock
+                || block instanceof DoublePlantBlock;
+    }
+}

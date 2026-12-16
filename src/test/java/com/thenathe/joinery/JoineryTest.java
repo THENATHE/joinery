@@ -1,0 +1,145 @@
+package com.thenathe.joinery;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonParseException;
+import com.mojang.serialization.JsonOps;
+import com.thenathe.joinery.cells.Cell;
+import com.thenathe.joinery.cells.CellStore;
+import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.config.ServerSettings;
+import com.thenathe.joinery.mounts.Mount;
+import com.thenathe.joinery.mounts.Mounts;
+import com.thenathe.joinery.shapes.ShapeBoxes;
+import com.thenathe.joinery.shapes.ShapeKind;
+import com.thenathe.joinery.shapes.ShapeNames;
+import java.util.List;
+import java.util.Optional;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class JoineryTest {
+    @BeforeAll
+    static void startGame() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    private static double volume(ShapeKind kind, Direction facing) {
+        return ShapeBoxes.boxes(kind, facing, false).stream().mapToDouble(ShapeBoxes.Box::volume).sum();
+    }
+
+    @Test
+    void shapesHaveTheirVolumeWhicheverWayTheyFace() {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            assertEquals(0.5, volume(ShapeKind.VERTICAL_SLAB, facing), 1.0E-6);
+            assertEquals(0.25, volume(ShapeKind.STEP, facing), 1.0E-6);
+            assertEquals(0.25, volume(ShapeKind.VERTICAL_STEP, facing), 1.0E-6);
+            assertEquals(0.75, volume(ShapeKind.VERTICAL_STAIRS, facing), 1.0E-6);
+        }
+    }
+
+    @Test
+    void verticalStairsLeaveOnlyTheOppositeCornerOpen() {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            ShapeBoxes.Box open = ShapeBoxes.boxes(ShapeKind.VERTICAL_STEP, facing.getOpposite(), false).getFirst();
+            float x = (open.minX() + open.maxX()) / 2;
+            float z = (open.minZ() + open.maxZ()) / 2;
+            assertTrue(ShapeBoxes.boxes(ShapeKind.VERTICAL_STAIRS, facing, false).stream()
+                    .noneMatch(box -> x > box.minX() && x < box.maxX() && z > box.minZ() && z < box.maxZ()), facing.toString());
+        }
+    }
+
+    @Test
+    void namesLeadToTheBaseBlock() {
+        assertEquals("oak", ShapeNames.stem("oak_slab", "_slab"));
+        assertNull(ShapeNames.stem("_slab", "_slab"));
+        assertNull(ShapeNames.stem("oak_stairs", "_slab"));
+        assertTrue(ShapeNames.baseCandidates("brick").contains("bricks"));
+        assertTrue(ShapeNames.baseCandidates("oak").contains("oak_planks"));
+    }
+
+    @Test
+    void cellsSurviveSaving() {
+        Cell cell = new Cell(4, 0, -4, List.of(new Piece(Blocks.LANTERN.defaultBlockState(), -4, 8, 4)));
+        var saved = Cell.CODEC.encodeStart(JsonOps.INSTANCE, cell).getOrThrow();
+        Cell loaded = Cell.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
+        BlockState host = Blocks.FLOWER_POT.defaultBlockState();
+        assertEquals(cell.pieces(host), loaded.pieces(host));
+    }
+
+    @Test
+    void aHitFindsThePieceItLandedOn() {
+        BlockState host = Blocks.OAK_SLAB.defaultBlockState();
+        Piece lantern = new Piece(Blocks.LANTERN.defaultBlockState(), 4, 8, 4);
+        Cell cell = new Cell(0, 0, 0, List.of(lantern));
+        assertEquals(lantern, cell.pieceAt(host, new Vec3(0.75, 0.7, 0.57)));
+        assertEquals(host, cell.pieceAt(host, new Vec3(0.2, 0.5, 0.2)).state());
+        assertEquals(15, cell.lightEmission(host));
+        assertFalse(cell.collision(host).isEmpty());
+    }
+
+    @Test
+    void theStoreForgetsChunksAndPlainCells() {
+        CellStore store = new CellStore();
+        Cell cell = new Cell(4, 0, 4, List.of());
+        BlockPos inside = new BlockPos(5, -60, 5);
+        BlockPos outside = new BlockPos(-1, 70, 5);
+        store.put(inside.asLong(), cell);
+        store.put(outside.asLong(), cell);
+        store.removeChunk(new ChunkPos(0, 0));
+        assertNull(store.get(inside));
+        assertEquals(cell, store.get(outside));
+        store.put(outside.asLong(), new Cell(0, 0, 0, List.of()));
+        assertNull(store.get(outside));
+    }
+
+    @Test
+    void mountsTurnWithTheStructureTheyAreIn() {
+        Mount mount = new Mount(new Vec3(0.25, 0.5, 0.96875), Optional.empty());
+        assertEquals(new Vec3(0.03125, 0.5, 0.25), mount.rotated(Rotation.CLOCKWISE_90).centre());
+        assertEquals(mount, mount.rotated(Rotation.CLOCKWISE_90).rotated(Rotation.COUNTERCLOCKWISE_90));
+        assertEquals(mount, mount.mirrored(Mirror.LEFT_RIGHT).mirrored(Mirror.LEFT_RIGHT));
+        // The middle of two blocks belongs to the block on its far side, whichever way round that is.
+        assertEquals(0, new Mount(new Vec3(0, 0.5, 0.5), Optional.empty()).rotated(Rotation.CLOCKWISE_180).centre().x);
+    }
+
+    @Test
+    void aFlatMountLiesDownAndKeepsItsSize() {
+        AABB wide = AABB.ofSize(Vec3.ZERO, 2, 1, Mounts.DEPTH);
+        Mount flat = new Mount(new Vec3(0.5, 0.03125, 0.5), Optional.of(Direction.UP));
+        assertEquals(AABB.ofSize(new Vec3(3.5, 4.03125, 5.5), 2, Mounts.DEPTH, 1), flat.box(new BlockPos(3, 4, 5), Direction.SOUTH, wide));
+        AABB sideways = AABB.ofSize(Vec3.ZERO, Mounts.DEPTH, 1, 2);
+        assertEquals(AABB.ofSize(new Vec3(0.5, 0.03125, 0.5), 1, Mounts.DEPTH, 2), flat.box(BlockPos.ZERO, Direction.EAST, sideways));
+    }
+
+    @Test
+    void mountsSurviveSaving() {
+        Mount mount = new Mount(new Vec3(0.25, 0.5, 0.03125), Optional.of(Direction.DOWN));
+        assertEquals(mount, Mount.CODEC.parse(JsonOps.INSTANCE, Mount.CODEC.encodeStart(JsonOps.INSTANCE, mount).getOrThrow()).getOrThrow());
+    }
+
+    @Test
+    void settingsFillInWhatIsMissingAndStayInRange() {
+        ServerSettings settings = ServerSettings.fromJson("{\"piecesPerSpace\": 400}");
+        assertEquals(ServerSettings.MOST_PIECES, settings.piecesPerSpace);
+        assertTrue(settings.sharedSpaces && settings.offGridMounts);
+        assertEquals(2, ServerSettings.fromJson("{\"piecesPerSpace\": 0}").piecesPerSpace);
+        assertThrows(JsonParseException.class, () -> ServerSettings.fromJson(""));
+    }
+}

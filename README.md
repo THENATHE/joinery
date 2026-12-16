@@ -1,0 +1,74 @@
+# Joinery
+
+A building mod for Minecraft 26.4 (Fabric). It puts several small blocks in one block space and lets a stack of blocks
+change shape in your hand. Needed on both the server and every client.
+
+## Keys
+
+All of them can be changed under Options > Controls > Joinery.
+
+| Key | What it does |
+|---|---|
+| Left Alt (hold) | Place into a shared space, or hang a frame or painting off the grid. A ghost shows where it goes. |
+| J | Turns the same thing on or off without holding a key. |
+| V (hold) | Change the shape of the held stack. Point at a shape and let go, or scroll to step through them. |
+| B | Turn all carried shapes back into blocks and stack them. |
+| Not set | Open the settings. |
+
+Without a key held or switched on, clicks place blocks as they always have.
+
+## What it does
+
+- **Shared spaces.** Small decorative blocks take a quarter, half or whole of a space. Each piece is mined on its own
+  and gives back what was placed. A piece that loses what it stands on drops. Blocks that do something, such as levers
+  and chests, can't share yet.
+- **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
+  gets a vertical slab, and every stairs a step, vertical stairs and vertical step. They take their looks from the
+  block itself, so modded blocks and resource packs work without extra files.
+- **No shape recipes.** Crafting and stonecutting recipes for shapes in a family are removed.
+- **Stacking.** A picked-up shape joins a stack of its family you already carry, in that stack's shape. B covers the
+  inventory, bundles, shulker boxes and an open container. It skips the held stack, the offhand, and anything renamed.
+
+- **Copper.** Copper shapes weather, wax and scrape like the copper they are made of, also inside a shared space. Tools
+  and honeycomb change the piece you point at.
+- **Frames and paintings off the grid.** Item frames go anywhere on a surface, such as between blocks, on a slab or on
+  a post. Paintings do too, and also lie on floors and ceilings. A frame needs something behind its middle and a
+  painting needs something behind all of it. The largest painting that fits around the spot is hung.
+
+## Settings
+
+Open them from Mod Menu (optional) or with the settings key. Your own choices are the ghost, the snap distance for
+frames and paintings, wheel or strip, and what the B key covers. Operators can also turn shared spaces or off-grid
+hanging off for the whole world and limit how many blocks fit in a space. That leaves everything already built as it is.
+
+The files are `config/joinery-client.json` and `config/joinery-server.json`.
+
+## Known gaps
+
+- Pistons don't move shared spaces.
+- LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
+- Not built: real snow in shared spaces, fences passing through slabs, Iris support.
+
+## For other mods
+
+`com.thenathe.joinery.api.JoineryApi` says what is in a shared space. It is optional to use and safe from any thread.
+
+**Before removing the mod:** the new shapes and the extra pieces in shared spaces disappear from the world with
+it, and frames and paintings hung off the grid move back to it or drop.
+
+## Building
+
+`./gradlew build` with Java 25.
+
+## Credits
+
+- Several blocks side by side in one space: idea by lukeolafp (Olaf's Relatively Placed Blocks)
+- Blocks on and inside other blocks: idea by tazer (Offgrid)
+- Carpets under other blocks: idea by Dooji (Underlay)
+- Frames and paintings anywhere on a surface: idea by tazer (Offgrid)
+- One item per block family with switchable shapes: idea by tazer (Clutter No More)
+- The House look follows the menu styling of VoxelSprout UI, the library inside Buildprint and Sorted, with written
+  permission from its author, L4stIdi0t: its colours, measurements and the way its panels and controls are drawn are
+  closely modelled on that library. No files or assets from those mods are included.
+
+Joinery is written from scratch and contains no code or art from these mods. MIT licensed, see [LICENSE](LICENSE).

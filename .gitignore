@@ -1,0 +1,8 @@
+build/
+.gradle/
+run/
+*.log
+qa/runs/
+qa/servers/
+qa/fixtures/*/
+__pycache__/

@@ -1,0 +1,20 @@
+{
+    "required": true,
+    "package": "com.thenathe.joinery.cells.mixin",
+    "compatibilityLevel": "JAVA_25",
+    "mixins": [
+        "BlockItemInvoker",
+        "BlockLightEngineMixin",
+        "BlockStateBaseMixin",
+        "BlockTransformerMixin",
+        "HoneycombItemMixin",
+        "LevelChunkMixin",
+        "LevelMixin",
+        "LightEngineAccessor",
+        "PathNavigationRegionMixin",
+        "PlayerChunkSenderMixin",
+        "ServerGamePacketListenerImplMixin",
+        "ServerPlayerGameModeMixin"
+    ],
+    "injectors": { "defaultRequire": 1 }
+}

@@ -1,0 +1,15 @@
+{
+    "required": true,
+    "package": "com.thenathe.joinery.client.mixin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "AbstractContainerScreenMixin",
+        "ClientItemInfoLoaderMixin",
+        "GuiMixin",
+        "LevelExtractorMixin",
+        "LevelRendererMixin",
+        "MultiPlayerGameModeMixin",
+        "PaintingRendererMixin"
+    ],
+    "injectors": { "defaultRequire": 1 }
+}

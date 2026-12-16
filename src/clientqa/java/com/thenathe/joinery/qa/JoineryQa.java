@@ -1,0 +1,677 @@
+package com.thenathe.joinery.qa;
+
+import com.google.gson.GsonBuilder;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.thenathe.joinery.cells.Cell;
+import com.thenathe.joinery.cells.CellLevel;
+import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.shapes.ShapeFamily;
+import com.thenathe.joinery.shapes.ShapeKind;
+import com.thenathe.joinery.shapes.Shapes;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
+
+/** Plays through Joinery's features in a fresh world with real key presses and clicks, and takes pictures. */
+public final class JoineryQa implements FabricClientGameTest {
+    private static final BlockPos TABLE = new BlockPos(0, -60, 3);
+
+    private final Map<String, Object> checks = new LinkedHashMap<>();
+    private final List<String> failures = new ArrayList<>();
+    private ClientGameTestContext context;
+    private TestSingleplayerContext game;
+
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        this.context = context;
+        try {
+            context.getInput().resizeWindow(1280, 720);
+            var save = play();
+            if (save != null) {
+                game = save.open();
+                game.getConnection().waitForChunksRender();
+                checkReloaded();
+                game.close();
+            }
+        } catch (Throwable problem) {
+            problem.printStackTrace();
+            check("finished without an exception", false, problem);
+        }
+        write();
+    }
+
+    private net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave play() {
+        game = context.worldBuilder().create();
+        game.getConnection().waitForChunksRender();
+        command("gamemode survival @a");
+        command("time set noon");
+        command("gamerule advance_time false");
+        command("gamerule spawn_mobs false");
+        data();
+        gallery();
+        wheel();
+        sharing();
+        stacks();
+        copper();
+        mounts();
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
+            withLiteLights();
+        }
+        settings();
+        var save = game.getWorldSave();
+        game.close();
+        return save;
+    }
+
+    // ---- what the data packs end up with --------------------------------------------------------
+
+    private void data() {
+        game.getServer().runOnServer(server -> {
+            var recipes = server.getRecipeManager();
+            for (String gone : List.of("oak_stairs", "oak_slab", "cobblestone_wall", "stone_brick_stairs_from_stone_stonecutting")) {
+                check("no recipe " + gone, recipes.byKey(recipe(gone)).isEmpty(), "");
+            }
+            for (String kept : List.of("barrel", "waxed_cut_copper_slab_from_honeycomb", "oak_planks", "stone_bricks")) {
+                check("recipe kept " + kept, recipes.byKey(recipe(kept)).isPresent(), "");
+            }
+            var slab = block("vertical_slab/minecraft/oak_slab");
+            check("vertical oak slab is mined with an axe", slab.is(BlockTags.MINEABLE_WITH_AXE), "");
+            check("vertical stone slab is mined with a pickaxe", block("vertical_slab/minecraft/stone_slab").is(BlockTags.MINEABLE_WITH_PICKAXE), "");
+            check("generated shapes", Shapes.generated().size() > 350, Shapes.generated().size());
+            ShapeFamily oak = Shapes.familyOf(Items.OAK_PLANKS);
+            check("oak family", oak != null && oak.kinds().size() == 7, oak == null ? null : oak.kinds());
+            ShapeFamily bricks = Shapes.familyOf(Items.BRICK_WALL);
+            check("brick family", bricks != null && bricks.kinds().size() == 8, bricks == null ? null : bricks.kinds());
+        });
+    }
+
+    private static ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> recipe(String name) {
+        return ResourceKey.create(Registries.RECIPE, Identifier.withDefaultNamespace(name));
+    }
+
+    private static net.minecraft.world.level.block.state.BlockState block(String path) {
+        return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(Shapes.id(path)).defaultBlockState();
+    }
+
+    // ---- pictures of the shapes -----------------------------------------------------------------
+
+    private void gallery() {
+        String[] sources = {"oak", "stone_brick", "sandstone", "cut_copper", "quartz"};
+        for (int row = 0; row < sources.length; row++) {
+            int z = 14 + row * 2;
+            command("setblock -5 -60 %d joinery:vertical_slab/minecraft/%s_slab[facing=north]".formatted(z, sources[row]));
+            command("setblock -3 -60 %d joinery:step/minecraft/%s_stairs[facing=south,half=bottom]".formatted(z, sources[row]));
+            command("setblock -1 -60 %d joinery:step/minecraft/%s_stairs[facing=west,half=top]".formatted(z, sources[row]));
+            command("setblock 1 -60 %d joinery:vertical_stairs/minecraft/%s_stairs[facing=south]".formatted(z, sources[row]));
+            command("setblock 3 -60 %d joinery:vertical_step/minecraft/%s_stairs[facing=east]".formatted(z, sources[row]));
+            command("setblock 5 -60 %d minecraft:%s_stairs".formatted(z, sources[row]));
+        }
+        stand(0.5, -56, 9.5, 0, 35);
+        game.getConnection().waitForChunksRender();
+        picture("shapes");
+    }
+
+    // ---- the shape wheel and strip --------------------------------------------------------------
+
+    private void wheel() {
+        stand(0.5, -60, 0.5, 0, 20);
+        give("minecraft:stone_bricks", 10);
+        context.getInput().holdKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        double scale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
+        int width = context.computeOnClient(client -> client.getWindow().getGuiScaledWidth());
+        int height = context.computeOnClient(client -> client.getWindow().getGuiScaledHeight());
+        // The second of eight shapes lies up and to the right.
+        context.getInput().setCursorPos((width / 2.0 + 45) * scale, ((height - 32) / 2.0 - 45) * scale);
+        context.waitTicks(3);
+        picture("wheel");
+        context.getInput().releaseKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        check("wheel chose stairs", held().is(Items.STONE_BRICK_STAIRS) && held().getCount() == 10, held());
+
+        context.getInput().holdKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        context.getInput().scroll(-1);
+        context.waitTicks(2);
+        context.getInput().scroll(-1);
+        context.getInput().scroll(-1);
+        context.waitTicks(3);
+        picture("strip");
+        context.getInput().releaseKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        check("a generated shape has a readable name", held().getHoverName().getString().equals("Vertical Stone Brick Slab"),
+                held().getHoverName().getString());
+        check("strip stepped three on from stairs", held().is(Shapes.familyOf(Items.STONE_BRICKS).get(ShapeKind.VERTICAL_SLAB)), held());
+        context.runOnClient(client -> client.gui.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(client.player)));
+        context.waitTicks(5);
+        picture("inventory-item");
+        context.setScreen(() -> null);
+    }
+
+    // ---- several blocks in one space ------------------------------------------------------------
+
+    private void sharing() {
+        command("setblock 0 -61 3 stone");
+        stand(0.5, -60, 1.2, 0, 30);
+        give("minecraft:lantern", 8);
+
+        // Without the key a click stays vanilla: one lantern, in the middle.
+        click(0.5, -60, 3.5);
+        check("plain click places a normal lantern", cell() == null && hostIs(Blocks.LANTERN), describe());
+        command("setblock 0 -60 3 air");
+
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        look(0.25, -60, 3.25);
+        context.waitTicks(3);
+        picture("ghost");
+        // The far spots first; a near lantern would be in the way of them.
+        for (double[] at : new double[][] {{0.25, 3.75}, {0.75, 3.75}, {0.25, 3.25}, {0.75, 3.25}}) {
+            click(at[0], -60, at[1]);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.waitTicks(5);
+        check("four lanterns in one space", cell() != null && cell().parts().size() == 3, describe());
+        check("client agrees", context.computeOnClient(client -> {
+            Cell mine = CellLevel.of(client.level).get(TABLE);
+            return mine != null && mine.parts().size() == 3;
+        }), "");
+        check("four lanterns used", held().getCount() == 3, held());
+        picture("four-lanterns");
+
+        // Mine the far left one; the other three stay where they are. The player faces south, so left is east.
+        List<Piece> before = pieces();
+        look(0.75, -59.85, 3.15);
+        context.waitTicks(2);
+        picture("piece-outline");
+        mine();
+        List<Piece> after = pieces();
+        check("mining takes exactly one piece", after.size() == 3 && before.containsAll(after), before + " -> " + after);
+
+        mineAll();
+        check("mining the rest empties the space", cell() == null && hostIs(Blocks.AIR), describe());
+        check("no light left behind", game.getServer().computeOnServer(server ->
+                server.overworld().getBrightness(LightLayer.BLOCK, TABLE)) == 0, "");
+        game.getServer().runOnServer(server -> server.overworld().getAllEntities().forEach(entity -> {
+            if (entity instanceof net.minecraft.world.entity.item.ItemEntity) {
+                entity.discard();
+            }
+        }));
+
+        // A lantern on a bottom slab, and two materials in one space.
+        command("setblock 0 -60 3 oak_slab");
+        context.waitTicks(3);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        give("minecraft:lantern", 4);
+        click(0.25, -59.5, 3.3);
+        check("lantern stands on the slab", cell() != null && hostIs(Blocks.OAK_SLAB) && cell().parts().getFirst().dy() == 8, describe());
+        picture("lantern-on-slab");
+        check("its light counts", game.getServer().computeOnServer(server ->
+                server.overworld().getBrightness(LightLayer.BLOCK, TABLE)) == 15, "");
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        // Taking the slab away leaves nothing to stand on, so the lantern drops.
+        look(0.8, -59.75, 3);
+        mine();
+        check("lantern falls with its slab", cell() == null && hostIs(Blocks.AIR), describe());
+
+        command("setblock 0 -60 3 oak_slab");
+        command("setblock 0 -60 4 stone");
+        context.waitTicks(3);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        give("minecraft:stone_slab", 4);
+        click(0.5, -59.3, 4);
+        check("two slab materials in one space", cell() != null && cell().parts().size() == 1, describe());
+        picture("mixed-slab");
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("setblock 0 -60 3 air");
+        context.waitTicks(3);
+        check("the other slab stays when one goes", cell() == null && hostIs(Blocks.STONE_SLAB), describe());
+        command("setblock 0 -60 3 air");
+        context.waitTicks(3);
+
+        // Two steps look like a slab but stay two pieces. A generated shape needs no key for this.
+        give("joinery:step/minecraft/oak_stairs", 4);
+        click(0.5, -59.8, 4);
+        click(0.5, -60, 3.2);
+        check("two steps in one space", cell() != null && cell().parts().size() == 1, describe());
+        picture("two-steps");
+
+        // Another four lanterns for the reload check, and a carpet under a fence.
+        command("setblock 2 -60 3 oak_fence");
+        give("minecraft:red_carpet", 4);
+        stand(2.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(2.5, -59.6, 3.375);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("carpet around a fence post", cellAt(new BlockPos(2, -60, 3)) != null, "" + cellAt(new BlockPos(2, -60, 3)));
+        picture("carpet-fence");
+    }
+
+    private void checkReloaded() {
+        context.waitTicks(20);
+        check("shared space survives a reload", cell() != null && cell().parts().size() == 1, describe());
+        check("client has it after a reload", context.computeOnClient(client -> CellLevel.of(client.level).get(TABLE) != null), "");
+        picture("reloaded");
+        stand(10.5, -60, 0.5, 0, 0);
+        context.waitTicks(130);
+        check("hung things survive a reload", mounted().size() == 5, mounted());
+        check("client has them in place after a reload", context.computeOnClient(client -> hanging(client.level)).equals(
+                game.getServer().computeOnServer(server -> hanging(server.overworld()))),
+                context.computeOnClient(client -> hanging(client.level)));
+        picture("mounts-reloaded");
+    }
+
+    // ---- stacking -------------------------------------------------------------------------------
+
+    private void stacks() {
+        command("clear @a");
+        server(player -> {
+            var inventory = player.getInventory();
+            inventory.setSelectedSlot(0);
+            inventory.setItem(0, new ItemStack(Items.OAK_STAIRS, 10));
+            inventory.add(new ItemStack(Items.OAK_SLAB, 60));
+            check("a pickup joins the held family stack", inventory.getItem(0).is(Items.OAK_STAIRS)
+                    && inventory.getItem(0).getCount() == 64 && inventory.getItem(1).is(Items.OAK_SLAB)
+                    && inventory.getItem(1).getCount() == 6, inventory.getItem(0) + ", " + inventory.getItem(1));
+            inventory.setItem(9, new ItemStack(Items.OAK_STAIRS, 5));
+            ItemStack bundle = new ItemStack(Items.BUNDLE);
+            bundle.set(net.minecraft.core.component.DataComponents.BUNDLE_CONTENTS, new net.minecraft.world.item.component.BundleContents(List.of(
+                    net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(new ItemStack(Items.STONE_STAIRS, 3)),
+                    net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(new ItemStack(Items.STONE_SLAB, 4)))));
+            inventory.setItem(10, bundle);
+            ItemStack box = new ItemStack(Items.SHULKER_BOX);
+            box.set(net.minecraft.core.component.DataComponents.CONTAINER, net.minecraft.world.item.component.ItemContainerContents.fromItems(
+                    List.of(new ItemStack(Items.BRICK_WALL, 30), new ItemStack(Items.BRICK_STAIRS, 40))));
+            inventory.setItem(11, box);
+            inventory.setItem(40, new ItemStack(Items.OAK_STAIRS, 7));
+        });
+        command("setblock 0 -60 -2 chest");
+        command("item replace block 0 -60 -2 container.0 with minecraft:spruce_stairs 20");
+        command("item replace block 0 -60 -2 container.5 with minecraft:spruce_slab 20");
+        stand(0.5, -60, 0.5, 180, 30);
+        server(player -> player.openMenu((net.minecraft.world.MenuProvider) player.level().getBlockEntity(new BlockPos(0, -60, -2))));
+        context.waitTicks(10);
+        context.getInput().pressKey(InputConstants.KEY_B);
+        context.waitTicks(10);
+        picture("to-blocks-chest");
+        server(player -> {
+            var inventory = player.getInventory();
+            check("the held stack is skipped", inventory.getItem(0).is(Items.OAK_STAIRS), inventory.getItem(0));
+            check("the offhand is skipped", inventory.getItem(40).is(Items.OAK_STAIRS), inventory.getItem(40));
+            check("shapes became one stack of blocks", inventory.getItem(1).is(Items.OAK_PLANKS)
+                    && inventory.getItem(1).getCount() == 11 && inventory.getItem(9).isEmpty(), inventory.getItem(1));
+            var bundle = inventory.getItem(10).get(net.minecraft.core.component.DataComponents.BUNDLE_CONTENTS).itemCopies().toList();
+            check("bundle", bundle.size() == 1 && bundle.getFirst().is(Items.STONE) && bundle.getFirst().getCount() == 7, bundle);
+            var box = inventory.getItem(11).get(net.minecraft.core.component.DataComponents.CONTAINER).nonEmptyItemCopyStream().toList();
+            check("shulker box", box.size() == 2 && box.stream().allMatch(stack -> stack.is(Items.BRICKS))
+                    && box.stream().mapToInt(ItemStack::getCount).sum() == 70, box);
+            var chest = (net.minecraft.world.Container) player.level().getBlockEntity(new BlockPos(0, -60, -2));
+            check("open chest", chest.getItem(0).is(Items.SPRUCE_PLANKS) && chest.getItem(0).getCount() == 40
+                    && chest.getItem(5).isEmpty(), chest.getItem(0));
+            player.closeContainer();
+        });
+        context.waitTicks(5);
+    }
+
+    // ---- copper ---------------------------------------------------------------------------------
+
+    private void copper() {
+        command("clear @a");
+        command("setblock 0 -60 3 air");
+        command("setblock 0 -60 4 air");
+        command("setblock 0 -60 3 joinery:vertical_slab/minecraft/cut_copper_slab[facing=south]");
+        stand(0.5, -60, 1.2, 0, 30);
+        give("minecraft:honeycomb", 4);
+        click(0.5, -59.5, 3.5);
+        check("honeycomb waxes a shape", hostIs(shape("vertical_slab/minecraft/waxed_cut_copper_slab")) && held().getCount() == 3, describe() + held());
+        give("minecraft:iron_axe", 1);
+        click(0.5, -59.5, 3.5);
+        check("an axe takes the wax off", hostIs(shape("vertical_slab/minecraft/cut_copper_slab")), describe());
+        age();
+        check("a shape ages", hostIs(shape("vertical_slab/minecraft/exposed_cut_copper_slab")), describe());
+        click(0.5, -59.5, 3.5);
+        check("an axe scrapes it", hostIs(shape("vertical_slab/minecraft/cut_copper_slab")), describe());
+        check("it keeps facing the same way", pieces().getFirst().state().toString().contains("facing=south"), describe());
+
+        // Copper above oak: the oak is the host, so the copper is a piece the game itself never ticks.
+        command("setblock 0 -60 3 oak_slab");
+        command("setblock 0 -60 4 stone");
+        context.waitTicks(3);
+        give("minecraft:cut_copper_slab", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(0.5, -59.3, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("copper shares with oak", cell() != null && has(Blocks.CUT_COPPER_SLAB.weathering().unaffected()), describe());
+        command("gamerule random_tick_speed 4096");
+        for (int round = 0; round < 60 && has(Blocks.CUT_COPPER_SLAB.weathering().unaffected()); round++) {
+            context.waitTicks(20);
+        }
+        command("gamerule random_tick_speed 0");
+        check("a copper piece ages", cell() != null && !has(Blocks.CUT_COPPER_SLAB.weathering().unaffected()) && hostIs(Blocks.OAK_SLAB), describe());
+        give("minecraft:honeycomb", 4);
+        click(0.5, -59.3, 3);
+        check("honeycomb waxes the piece aimed at", cell() != null && describe().contains("waxed") && has(Blocks.OAK_SLAB)
+                && held().getCount() == 3, describe() + held());
+        picture("copper-piece");
+
+        // A host that becomes another block this way keeps its space.
+        command("setblock 0 -60 3 air");
+        command("setblock 0 -60 3 cut_copper_slab");
+        context.waitTicks(3);
+        give("minecraft:oak_slab", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(0.5, -59.3, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("oak shares with copper", cell() != null && has(Blocks.OAK_SLAB), describe());
+        give("minecraft:honeycomb", 4);
+        click(0.5, -59.8, 3);
+        check("waxing the copper keeps the space", cell() != null && has(Blocks.OAK_SLAB) && describe().contains("waxed"), describe());
+        command("setblock 0 -60 3 air");
+        command("setblock 0 -60 4 air");
+        context.waitTicks(3);
+        game.getServer().runOnServer(server -> server.overworld().getAllEntities().forEach(entity -> {
+            if (entity instanceof net.minecraft.world.entity.item.ItemEntity) {
+                entity.discard();
+            }
+        }));
+        // What the reload check looks for.
+        command("setblock 0 -60 3 oak_slab");
+        command("setblock 0 -60 4 stone");
+        context.waitTicks(3);
+        give("minecraft:stone_slab", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(0.5, -59.3, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+    }
+
+    private void age() {
+        game.getServer().runOnServer(server -> {
+            var level = server.overworld();
+            var before = level.getBlockState(TABLE).getBlock();
+            for (int tick = 0; tick < 5000 && level.getBlockState(TABLE).is(before); tick++) {
+                level.getBlockState(TABLE).randomTick(level, TABLE, level.getRandom());
+            }
+        });
+        context.waitTicks(3);
+    }
+
+    private static net.minecraft.world.level.block.Block shape(String path) {
+        return block(path).getBlock();
+    }
+
+    private boolean has(net.minecraft.world.level.block.Block block) {
+        return pieces().stream().anyMatch(piece -> piece.state().is(block));
+    }
+
+    // ---- frames and paintings off the grid ------------------------------------------------------
+
+    private void mounts() {
+        command("clear @a");
+        command("fill 8 -60 4 13 -56 4 smooth_stone");
+        command("fill 8 -57 0 13 -57 3 smooth_stone");
+        command("setblock 8 -60 2 oak_slab");
+        stand(10.5, -60, 1.0, 0, 0);
+
+        give("minecraft:item_frame", 10);
+        click(12.5, -58.5, 4);
+        check("a plain click hangs a vanilla frame", mounted().isEmpty() && hangingCount() == 1, hangingOnServer());
+
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        look(9.25, -59.0, 4);
+        context.waitTicks(3);
+        picture("frame-ghost");
+        click(9.25, -59.0, 4);
+        check("a frame between four blocks", mountedAt(9.25, -59.0, 4 - 1 / 32.0), mounted());
+        click(9.3, -58.9, 4);
+        check("not over another frame", mounted().size() == 1, mounted());
+        click(8.5, -59.5, 2.5);
+        check("a frame on a slab", mountedAt(8.5, -59.5 + 1 / 32.0, 2.5), mounted());
+
+        give("minecraft:painting[painting/variant=\"minecraft:wanderer\"]", 10);
+        click(10.5, -58.75, 4);
+        check("a painting off the grid", mountedAt(10.5, -58.75, 4 - 1 / 32.0), mounted());
+        click(10.75, -60, 2.6);
+        check("a painting on the floor", mountedAt(10.75, -60 + 1 / 32.0, 2.5), mounted());
+        click(10.5, -57, 2.5);
+        check("a painting on the ceiling", mountedAt(10.5, -57 - 1 / 32.0, 2.5), mounted());
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.waitTicks(5);
+        check("the client has them where the server has them", context.computeOnClient(client -> hanging(client.level)).equals(hangingOnServer()),
+                context.computeOnClient(client -> hanging(client.level)));
+        stand(10.5, -60, 0.5, 0, 0);
+        picture("mounts-wall");
+        look(10.6, -60, 2.4);
+        picture("painting-floor");
+        look(10.5, -57, 2.4);
+        picture("painting-ceiling");
+
+        // They hold on, and one whose surface goes falls off.
+        context.waitTicks(130);
+        check("they stay up", mounted().size() == 5 && hangingCount() == 6, hangingOnServer());
+        command("setblock 9 -60 4 air");
+        command("setblock 8 -60 2 air");
+        context.waitTicks(130);
+        check("a frame falls when its slab goes", mounted().size() == 4, mounted());
+        command("setblock 9 -60 4 smooth_stone");
+        command("setblock 8 -60 2 oak_slab");
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        give("minecraft:glow_item_frame", 3);
+        stand(10.5, -60, 1.0, 0, 0);
+        click(8.5, -59.5, 2.5);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("a glowing frame too", mounted().size() == 5 && held().getCount() == 2, mounted() + " " + held());
+    }
+
+    private static List<String> hanging(net.minecraft.world.level.Level level) {
+        return level.getEntitiesOfClass(net.minecraft.world.entity.decoration.HangingEntity.class, new net.minecraft.world.phys.AABB(0, -64, -8, 20, -50, 12))
+                .stream().map(entity -> entity.getType().toShortString() + entity.getBoundingBox()).sorted().toList();
+    }
+
+    private List<String> hangingOnServer() {
+        return game.getServer().computeOnServer(server -> hanging(server.overworld()));
+    }
+
+    private int hangingCount() {
+        return hangingOnServer().size();
+    }
+
+    private List<net.minecraft.world.phys.Vec3> mounted() {
+        return game.getServer().computeOnServer(server -> server.overworld().getEntitiesOfClass(
+                net.minecraft.world.entity.decoration.HangingEntity.class, new net.minecraft.world.phys.AABB(0, -64, -8, 20, -50, 12),
+                entity -> com.thenathe.joinery.mounts.Mounts.of(entity) != null).stream().map(entity -> entity.getBoundingBox().getCenter()).toList());
+    }
+
+    private boolean mountedAt(double x, double y, double z) {
+        return mounted().stream().anyMatch(at -> at.distanceTo(new net.minecraft.world.phys.Vec3(x, y, z)) < 0.001);
+    }
+
+    // ---- what LiteLights makes of shared spaces, for its brief -----------------------------------
+
+    private void withLiteLights() {
+        command("fill -8 -61 -8 -2 -61 -2 stone");
+        command("setblock -5 -60 -5 oak_slab");
+        command("setblock -3 -60 -5 stone_slab");
+        stand(-4.5, -60, -6.9, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        give("minecraft:lantern", 4);
+        click(-4.75, -59.5, -4.7);
+        stand(-6.5, -60, -6.9, 0, 30);
+        for (double[] at : new double[][] {{-6.75, -4.25}, {-6.25, -4.25}, {-6.75, -4.75}, {-6.25, -4.75}}) {
+            click(at[0], -60, at[1]);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("clear @a");
+        command("time set 1500");
+        stand(-4.5, -58, -8.5, 0, 35);
+        context.waitTicks(60);
+        picture("litelights-shadows");
+        command("time set noon");
+        command("fillbiome -16 -64 -16 16 -40 16 snowy_plains");
+        command("weather rain");
+        context.waitTicks(1600);
+        picture("litelights-snow");
+        command("weather clear");
+    }
+
+    // ---- settings -------------------------------------------------------------------------------
+
+    private void settings() {
+        context.setScreen(() -> com.thenathe.joinery.client.JoinerySettings.create(null));
+        context.waitTicks(5);
+        picture("settings-placing");
+        press(widget -> widget.getMessage().getString().equals("Shapes"));
+        picture("settings-shapes");
+        press(widget -> widget.getMessage().getString().equals("World"));
+        picture("settings-world");
+        press(com.thenathe.joinery.client.settings.ToggleSwitch.class::isInstance);
+        context.runOnClient(client -> client.gui.screen().onClose());
+        context.waitTicks(10);
+        check("the screen changes the server's rules", !com.thenathe.joinery.config.ServerSettings.get().sharedSpaces
+                && !com.thenathe.joinery.config.ServerSettings.received().sharedSpaces, com.thenathe.joinery.config.ServerSettings.get().toJson());
+        command("setblock 2 -60 5 stone");
+        stand(2.5, -60, 3.2, 0, 30);
+        give("minecraft:lantern", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(2.25, -59, 5.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("no sharing while it is off", cellAt(new BlockPos(2, -59, 5)) == null
+                && game.getServer().computeOnServer(server -> server.overworld().getBlockState(new BlockPos(2, -59, 5)).is(Blocks.LANTERN)), "");
+    }
+
+    private void press(java.util.function.Predicate<net.minecraft.client.gui.components.AbstractWidget> wanted) {
+        double[] at = context.computeOnClient(client -> {
+            var widget = client.gui.screen().children().stream()
+                    .filter(net.minecraft.client.gui.components.AbstractWidget.class::isInstance)
+                    .map(net.minecraft.client.gui.components.AbstractWidget.class::cast).filter(wanted).findFirst().orElseThrow();
+            double scale = client.getWindow().getGuiScale();
+            return new double[] {(widget.getX() + widget.getWidth() / 2.0) * scale, (widget.getY() + widget.getHeight() / 2.0) * scale};
+        });
+        context.getInput().setCursorPos(at[0], at[1]);
+        context.waitTicks(2);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(5);
+    }
+
+    // ---- helpers --------------------------------------------------------------------------------
+
+    private void server(java.util.function.Consumer<ServerPlayer> action) {
+        game.getServer().runOnServer(server -> action.accept(server.getPlayerList().getPlayers().getFirst()));
+    }
+
+    private void command(String command) {
+        game.getServer().runCommand(command);
+    }
+
+    private void give(String item, int count) {
+        command("item replace entity @a weapon.mainhand with " + item + " " + count);
+        context.waitTicks(3);
+    }
+
+    private void stand(double x, double y, double z, float yaw, float pitch) {
+        if (y > -60) {
+            command("fill %d %d %d %d %d %d barrier".formatted((int) Math.floor(x), (int) y - 1, (int) Math.floor(z),
+                    (int) Math.floor(x), (int) y - 1, (int) Math.floor(z)));
+        }
+        command("tp @a %s %s %s %s %s".formatted(x, y, z, yaw, pitch));
+        context.waitTicks(10);
+    }
+
+    private void look(double x, double y, double z) {
+        context.runOnClient(client -> {
+            var eye = client.player.getEyePosition();
+            double dx = x - eye.x;
+            double dy = y - eye.y;
+            double dz = z - eye.z;
+            client.player.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz)));
+            client.player.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))));
+        });
+        context.waitTicks(2);
+    }
+
+    private void click(double x, double y, double z) {
+        look(x, y, z);
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(6);
+    }
+
+    private void mine() {
+        // Long enough for a lantern or slab by hand; the hold stops as soon as something changes.
+        List<Piece> before = pieces();
+        context.getInput().holdKey(options -> options.keyAttack);
+        for (int tick = 0; tick < 200 && pieces().equals(before) && !hostIs(Blocks.AIR); tick++) {
+            context.waitTick();
+        }
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(8);
+    }
+
+    private void mineAll() {
+        for (int round = 0; round < 4 && !hostIs(Blocks.AIR); round++) {
+            var center = pieces().getFirst().outline().bounds().getCenter();
+            look(TABLE.getX() + center.x, TABLE.getY() + center.y, TABLE.getZ() + center.z);
+            mine();
+        }
+    }
+
+    private Cell cell() {
+        return cellAt(TABLE);
+    }
+
+    private Cell cellAt(BlockPos pos) {
+        return game.getServer().computeOnServer(server -> CellLevel.of(server.overworld()).get(pos));
+    }
+
+    private List<Piece> pieces() {
+        Cell cell = cell();
+        var host = game.getServer().computeOnServer(server -> server.overworld().getBlockState(TABLE));
+        return cell == null ? List.of(new Piece(host, 0, 0, 0)) : cell.pieces(host).stream()
+                .sorted(java.util.Comparator.comparing(Piece::toString)).toList();
+    }
+
+    private boolean hostIs(net.minecraft.world.level.block.Block block) {
+        return game.getServer().computeOnServer(server -> server.overworld().getBlockState(TABLE).is(block));
+    }
+
+    private String describe() {
+        return pieces().toString();
+    }
+
+    private ItemStack held() {
+        return game.getServer().computeOnServer(server -> server.getPlayerList().getPlayers().getFirst().getMainHandItem().copy());
+    }
+
+    private void picture(String name) {
+        context.takeScreenshot(name);
+    }
+
+    private void check(String name, boolean passed, Object detail) {
+        checks.put(name, passed ? "ok" : "FAILED: " + detail);
+        if (!passed) {
+            failures.add(name + ": " + detail);
+        }
+    }
+
+    private void write() {
+        Map<String, Object> result = Map.of("passed", failures.isEmpty(), "failures", failures, "checks", checks);
+        try {
+            Files.writeString(Path.of("joinery-qa-result.json"), new GsonBuilder().setPrettyPrinting().create().toJson(result));
+        } catch (java.io.IOException problem) {
+            throw new java.io.UncheckedIOException(problem);
+        }
+    }
+}

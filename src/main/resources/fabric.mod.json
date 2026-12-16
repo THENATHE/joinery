@@ -1,0 +1,35 @@
+{
+    "schemaVersion": 1,
+    "id": "joinery",
+    "version": "${version}",
+    "name": "Joinery",
+    "description": "Put several small blocks in one block space, switch a stack between block, stairs, slab, wall and upright shapes, and build with vertical slabs, steps and stairs.",
+    "authors": ["THENATHE"],
+    "contributors": [
+        "lukeolafp (idea: Olaf's Relatively Placed Blocks)",
+        "tazer (ideas: Offgrid, Clutter No More)",
+        "Dooji (idea: Underlay)"
+    ],
+    "license": "MIT",
+    "environment": "*",
+    "entrypoints": {
+        "main": ["com.thenathe.joinery.shapes.Shapes", "com.thenathe.joinery.config.SettingsNetworking", "com.thenathe.joinery.cells.Cells", "com.thenathe.joinery.mounts.Mounts"],
+        "client": ["com.thenathe.joinery.client.JoineryClient"],
+        "modmenu": ["com.thenathe.joinery.client.JoineryModMenu"]
+    },
+    "mixins": [
+        "joinery.shapes.mixins.json",
+        "joinery.cells.mixins.json",
+        "joinery.mounts.mixins.json",
+        { "config": "joinery.client.mixins.json", "environment": "client" }
+    ],
+    "depends": {
+        "fabricloader": ">=0.20.1",
+        "fabric-api": ">=0.169.2",
+        "minecraft": ">=26.4 <26.5",
+        "java": ">=25"
+    },
+    "suggests": {
+        "modmenu": "*"
+    }
+}

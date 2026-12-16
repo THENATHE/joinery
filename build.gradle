@@ -1,0 +1,86 @@
+plugins { id 'net.fabricmc.fabric-loom' version '1.19.7' }
+
+version = project.mod_version
+group = 'com.thenathe'
+base { archivesName = 'joinery' }
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.terraformersmc.com/releases/' }
+}
+
+// One jar, with module boundaries the build enforces: each module only sees the ones listed for it.
+//   shapes: block families, the generated shapes, shape switching and stacking
+//   cells:  several blocks in one block space
+//   mounts: item frames and paintings off the grid
+//   client: drawing, keys and screens
+sourceSets {
+    shapes
+    cells
+    mounts
+    client
+    clientqa
+}
+
+configurations {
+    [sourceSets.shapes, sourceSets.cells, sourceSets.mounts, sourceSets.client, sourceSets.clientqa].each {
+        getByName(it.compileClasspathConfigurationName).extendsFrom(compileClasspath)
+    }
+}
+
+def game = sourceSets.main.compileClasspath
+sourceSets.shapes.compileClasspath += game
+sourceSets.cells.compileClasspath += game + sourceSets.shapes.output
+sourceSets.mounts.compileClasspath += game + sourceSets.shapes.output
+sourceSets.client.compileClasspath += game + sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output
+sourceSets.clientqa.compileClasspath += game + sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output + sourceSets.client.output
+sourceSets.test.compileClasspath += sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output
+sourceSets.test.runtimeClasspath += sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.169.2+26.4'
+    // Mod Menu is optional; its entrypoint only loads when Mod Menu is installed.
+    clientCompileOnly 'com.terraformersmc:modmenu:21.0.0'
+    clientqaImplementation 'net.fabricmc.fabric-api:fabric-client-gametest-api-v1:6.0.25+fae1020b72'
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+    from sourceSets.shapes.output, sourceSets.cells.output, sourceSets.mounts.output, sourceSets.client.output
+    from 'LICENSE'
+}
+sourcesJar { from sourceSets.shapes.allSource, sourceSets.cells.allSource, sourceSets.mounts.allSource, sourceSets.client.allSource }
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '1G'
+}
+
+// Development only, never released: drives a test client and takes screenshots.
+tasks.register('clientqaJar', Jar) {
+    archiveBaseName = 'joinery-clientqa'
+    archiveVersion = '1'
+    destinationDirectory = layout.buildDirectory.dir('qa')
+    from sourceSets.clientqa.output
+}

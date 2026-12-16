@@ -1,0 +1,9 @@
+{
+    "schemaVersion": 1,
+    "id": "joinery_clientqa",
+    "version": "1",
+    "name": "Joinery client QA driver (development only)",
+    "environment": "client",
+    "entrypoints": { "fabric-client-gametest": ["com.thenathe.joinery.qa.JoineryQa"] },
+    "depends": { "fabric-client-gametest-api-v1": "*" }
+}
