@@ -12,6 +12,8 @@ All of them can be changed under Options > Controls > Joinery.
 | Left Alt (hold) | Place into a shared space, or hang a frame or painting off the grid. A ghost shows where it goes. |
 | J | Turns the same thing on or off without holding a key. |
 | V (hold) | Change the shape of the held stack. Point at a shape and let go, or scroll to step through them. |
+| V (hold), holding a painting | Choose the size of the paintings you hang, or Auto for the largest that fits. |
+| Sneak + use on an item frame, empty hand, with Left Alt or J | Make the frame invisible, or visible again. |
 | B | Turn all carried shapes back into blocks and stack them. |
 | Not set | Open the settings. |
 

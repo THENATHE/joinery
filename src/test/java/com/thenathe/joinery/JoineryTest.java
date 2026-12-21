@@ -14,6 +14,7 @@ import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.config.ServerSettings;
 import com.thenathe.joinery.mounts.Mount;
 import com.thenathe.joinery.mounts.Mounts;
+import com.thenathe.joinery.mounts.PaintingSize;
 import com.thenathe.joinery.shapes.ShapeBoxes;
 import com.thenathe.joinery.shapes.ShapeData;
 import com.thenathe.joinery.shapes.ShapeKind;
@@ -158,5 +159,13 @@ class JoineryTest {
 
         assertEquals(Items.STONE, ShapeData.singleItem(HolderSet.direct(Items.STONE.builtInRegistryHolder())));
         assertNull(ShapeData.singleItem(HolderSet.direct(Items.STONE.builtInRegistryHolder(), Items.GRANITE.builtInRegistryHolder())));
+    }
+
+    @Test
+    void paintingSizesAreTriedLargestFirst() {
+        List<PaintingSize> sizes = new java.util.ArrayList<>(List.of(new PaintingSize(1, 2), new PaintingSize(4, 4), new PaintingSize(2, 1),
+                new PaintingSize(1, 1)));
+        sizes.sort(PaintingSize.LARGEST_FIRST);
+        assertEquals(List.of(new PaintingSize(4, 4), new PaintingSize(2, 1), new PaintingSize(1, 2), new PaintingSize(1, 1)), sizes);
     }
 }

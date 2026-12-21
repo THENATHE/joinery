@@ -5,6 +5,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.mounts.PaintingSize;
+import com.thenathe.joinery.mounts.PaintingSizes;
 import com.thenathe.joinery.shapes.ShapeFamily;
 import com.thenathe.joinery.shapes.ShapeKind;
 import com.thenathe.joinery.shapes.Shapes;
@@ -479,6 +481,7 @@ public final class JoineryQa implements FabricClientGameTest {
         // They hold on, and one whose surface goes falls off.
         context.waitTicks(130);
         check("they stay up", mounted().size() == 5 && hangingCount() == 6, hangingOnServer());
+        blocksBesideHangings();
         command("setblock 9 -60 4 air");
         command("setblock 8 -60 2 air");
         context.waitTicks(130);
@@ -491,6 +494,123 @@ public final class JoineryQa implements FabricClientGameTest {
         click(8.5, -59.5, 2.5);
         context.getInput().releaseKey(InputConstants.KEY_LALT);
         check("a glowing frame too", mounted().size() == 5 && held().getCount() == 2, mounted() + " " + held());
+        paintingSizes();
+        invisibleFrames();
+    }
+
+    /** Blocks put beside things that hang: only one put right where a frame is knocks it off. */
+    private void blocksBesideHangings() {
+        int before = hangingCount();
+        // A chest against the wall in front of the painting there, one beside the painting on the floor, and a block
+        // that reaches an eighth over the edge of the frame between four blocks.
+        command("setblock 10 -59 3 chest");
+        command("setblock 9 -60 2 chest");
+        command("setblock 8 -59 3 smooth_stone");
+        context.waitTicks(130);
+        check("hung things stay when blocks are put beside them", hangingCount() == before, hangingOnServer());
+        click(10.5, -58.6, 3.0625);
+        context.waitTicks(20);
+        boolean opened = context.computeOnClient(client -> client.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen);
+        context.runOnClient(client -> client.player.closeContainer());
+        context.waitTicks(130);
+        check("paintings stay when a chest beside them opens", opened && hangingCount() == before, opened + " " + hangingOnServer());
+        command("setblock 12 -59 3 smooth_stone");
+        context.waitTicks(130);
+        check("a block put where a frame hangs knocks it off", hangingCount() == before - 1, hangingOnServer());
+        command("setblock 10 -59 3 air");
+        command("setblock 9 -60 2 air");
+        command("setblock 8 -59 3 air");
+        command("setblock 12 -59 3 air");
+    }
+
+    // ---- painting sizes and invisible frames ----------------------------------------------------
+
+    private static final String HANGING_ROUND_AREA = "x=15,y=-61,z=0,dx=5,dy=7,dz=5";
+
+    private void paintingSizes() {
+        command("fill 15 -60 4 19 -56 4 smooth_stone");
+        stand(17.5, -60, 1.0, 0, 0);
+        give("minecraft:painting", 10);
+        List<PaintingSize> sizes = game.getServer().computeOnServer(server -> PaintingSize.all(server.overworld()));
+        PaintingSize third = sizes.get(2);
+
+        context.getInput().holdKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        check("the shape key opens the painting sizes",
+                context.computeOnClient(client -> client.gui.screen() instanceof com.thenathe.joinery.client.ShapeWheelScreen), sizes);
+        // Auto comes first, so three steps on is the third size.
+        for (int step = 0; step < 3; step++) {
+            context.getInput().scroll(-1);
+            context.waitTicks(2);
+        }
+        picture("painting-sizes");
+        context.getInput().releaseKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        check("the strip chose a painting size", third.equals(chosenSize()), chosenSize() + " of " + sizes);
+
+        click(17.5, -58.5, 4);
+        check("a painting of that size on the grid", paintingSizesHung().equals(List.of(third)), paintingSizesHung());
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        look(17.0, -56.75, 4);
+        context.waitTicks(3);
+        picture("painting-size-ghost");
+        click(17.0, -56.75, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("a painting of that size off the grid", paintingSizesHung().equals(List.of(third, third)), paintingSizesHung());
+
+        context.getInput().holdKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        for (int step = 0; step < 3; step++) {
+            context.getInput().scroll(1);
+            context.waitTicks(2);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_V);
+        context.waitTicks(5);
+        check("auto can be chosen again", chosenSize() == null, chosenSize());
+        command("kill @e[type=minecraft:painting," + HANGING_ROUND_AREA + "]");
+    }
+
+    private PaintingSize chosenSize() {
+        return game.getServer().computeOnServer(server -> PaintingSizes.chosen(server.getPlayerList().getPlayers().getFirst()));
+    }
+
+    private List<PaintingSize> paintingSizesHung() {
+        return game.getServer().computeOnServer(server -> server.overworld().getEntitiesOfClass(
+                net.minecraft.world.entity.decoration.painting.Painting.class, new net.minecraft.world.phys.AABB(15, -61, 0, 20, -54, 5))
+                .stream().map(painting -> PaintingSize.of(painting.getVariant())).toList());
+    }
+
+    private void invisibleFrames() {
+        stand(18.5, -60, 2.0, 0, 0);
+        give("minecraft:item_frame", 1);
+        click(18.5, -58.5, 4);
+        command("item replace entity @a weapon.mainhand with air");
+        context.getInput().holdKey(options -> options.keyShift);
+        context.waitTicks(8);
+        click(18.5, -58.5, 3.97);
+        check("sneak and use alone leaves a frame as it is", framesHidden().equals(List.of(false)), framesHidden());
+
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(18.5, -58.5, 3.97);
+        context.waitTicks(5);
+        check("sneak and use with shared placing hides a frame", framesHidden().equals(List.of(true)), framesHidden());
+        check("the client hears that it is hidden", context.computeOnClient(client -> client.level.getEntitiesOfClass(
+                net.minecraft.world.entity.decoration.ItemFrame.class, new net.minecraft.world.phys.AABB(15, -61, 0, 20, -54, 5))
+                .stream().allMatch(net.minecraft.world.entity.Entity::isInvisible)), framesHidden());
+        picture("invisible-frame-outline");
+        click(18.5, -58.5, 3.97);
+        check("and shows it again", framesHidden().equals(List.of(false)), framesHidden());
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.getInput().releaseKey(options -> options.keyShift);
+        context.waitTicks(8);
+        command("kill @e[type=minecraft:item_frame," + HANGING_ROUND_AREA + "]");
+        command("kill @e[type=minecraft:item," + HANGING_ROUND_AREA + "]");
+    }
+
+    private List<Boolean> framesHidden() {
+        return game.getServer().computeOnServer(server -> server.overworld().getEntitiesOfClass(
+                net.minecraft.world.entity.decoration.ItemFrame.class, new net.minecraft.world.phys.AABB(15, -61, 0, 20, -54, 5))
+                .stream().map(net.minecraft.world.entity.Entity::isInvisible).toList());
     }
 
     private static List<String> hanging(net.minecraft.world.level.Level level) {
