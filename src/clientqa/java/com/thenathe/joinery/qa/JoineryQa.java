@@ -237,6 +237,15 @@ public final class JoineryQa implements FabricClientGameTest {
         click(0.25, -59.5, 3.3);
         check("lantern stands on the slab", cell() != null && hostIs(Blocks.OAK_SLAB) && cell().parts().getFirst().dy() == 8, describe());
         picture("lantern-on-slab");
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("jade")) {
+            // Jade's box should name what is under the crosshair: the lantern, then the slab it stands on.
+            look(0.25, -59.3, 3.3);
+            context.waitTicks(10);
+            picture("jade-piece");
+            look(0.8, -59.5, 3.8);
+            context.waitTicks(10);
+            picture("jade-host");
+        }
         check("its light counts", game.getServer().computeOnServer(server ->
                 server.overworld().getBrightness(LightLayer.BLOCK, TABLE)) == 15, "");
         context.getInput().releaseKey(InputConstants.KEY_LALT);

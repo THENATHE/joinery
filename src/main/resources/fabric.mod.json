@@ -15,7 +15,8 @@
     "entrypoints": {
         "main": ["com.thenathe.joinery.shapes.Shapes", "com.thenathe.joinery.config.SettingsNetworking", "com.thenathe.joinery.cells.Cells", "com.thenathe.joinery.mounts.Mounts"],
         "client": ["com.thenathe.joinery.client.JoineryClient"],
-        "modmenu": ["com.thenathe.joinery.client.JoineryModMenu"]
+        "modmenu": ["com.thenathe.joinery.client.JoineryModMenu"],
+        "jade": ["com.thenathe.joinery.client.jade.JoineryJadePlugin"]
     },
     "mixins": [
         "joinery.shapes.mixins.json",
@@ -30,6 +31,7 @@
         "java": ">=25"
     },
     "suggests": {
-        "modmenu": "*"
+        "modmenu": "*",
+        "jade": "*"
     }
 }
