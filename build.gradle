@@ -7,6 +7,10 @@ base { archivesName = 'joinery' }
 repositories {
     mavenCentral()
     maven { url = 'https://maven.terraformersmc.com/releases/' }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
 }
 
 // One jar, with module boundaries the build enforces: each module only sees the ones listed for it.
@@ -43,6 +47,8 @@ dependencies {
     implementation 'net.fabricmc.fabric-api:fabric-api:0.169.2+26.4'
     // Mod Menu is optional; its entrypoint only loads when Mod Menu is installed.
     clientCompileOnly 'com.terraformersmc:modmenu:21.0.0'
+    // Jade is optional too; only its plugin API is compiled against.
+    clientCompileOnly 'maven.modrinth:jade:26.4.3+fabric'
     clientqaImplementation 'net.fabricmc.fabric-api:fabric-client-gametest-api-v1:6.0.25+fae1020b72'
 
     testImplementation platform('org.junit:junit-bom:5.11.4')

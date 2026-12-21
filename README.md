@@ -53,6 +53,8 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 
 `com.thenathe.joinery.api.JoineryApi` says what is in a shared space. It is optional to use and safe from any thread.
 
+With [Jade](https://modrinth.com/mod/jade) installed, its box names the piece you are looking at in a shared space. Jade is optional.
+
 **Before removing the mod:** the new shapes and the extra pieces in shared spaces disappear from the world with
 it, and frames and paintings hung off the grid move back to it or drop.
 
