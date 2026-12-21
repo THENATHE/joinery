@@ -15,6 +15,7 @@ import com.thenathe.joinery.config.ServerSettings;
 import com.thenathe.joinery.mounts.Mount;
 import com.thenathe.joinery.mounts.Mounts;
 import com.thenathe.joinery.shapes.ShapeBoxes;
+import com.thenathe.joinery.shapes.ShapeData;
 import com.thenathe.joinery.shapes.ShapeKind;
 import com.thenathe.joinery.shapes.ShapeNames;
 import java.util.List;
@@ -22,7 +23,12 @@ import java.util.Optional;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
@@ -141,5 +147,16 @@ class JoineryTest {
         assertTrue(settings.sharedSpaces && settings.offGridMounts);
         assertEquals(2, ServerSettings.fromJson("{\"piecesPerSpace\": 0}").piecesPerSpace);
         assertThrows(JsonParseException.class, () -> ServerSettings.fromJson(""));
+    }
+
+    @Test
+    void recipeIngredientsAreReadWithoutOpeningTags() {
+        // A tag that has not been filled in yet throws when its items are asked for.
+        HolderSet<Item> unbound = HolderSet.emptyNamed(BuiltInRegistries.ITEM, ItemTags.ACACIA_LOGS);
+        assertThrows(RuntimeException.class, unbound::size);
+        assertNull(ShapeData.singleItem(unbound));
+
+        assertEquals(Items.STONE, ShapeData.singleItem(HolderSet.direct(Items.STONE.builtInRegistryHolder())));
+        assertNull(ShapeData.singleItem(HolderSet.direct(Items.STONE.builtInRegistryHolder(), Items.GRANITE.builtInRegistryHolder())));
     }
 }

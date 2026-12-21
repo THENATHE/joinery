@@ -44,6 +44,8 @@ parser.add_argument("--username", default="JoineryTester")
 parser.add_argument("--extra-jar", action="append", default=[])
 parser.add_argument("--resource-pack", action="append", default=[], help="a pack ZIP to install and enable")
 parser.add_argument("--prop", action="append", default=[])
+parser.add_argument("--game", default="26.4", help="the game version to run, from the launcher's files")
+parser.add_argument("--fabric-api", help="a Fabric API jar for that game version, in place of the one built against")
 args = parser.parse_args()
 
 
@@ -51,8 +53,11 @@ def artifact(group, name, version):
     return next((MODULES / group / name / version).glob(f"*/{name}-{version}.jar"))
 
 
-info = json.loads((META / "versions/26.4-0.20.1/26.4-0.20.1.json").read_text())
-classpath = [META / "versions/26.4/26.4.jar"]
+profile = f"{args.game}-0.20.1"
+info = json.loads((META / "versions" / profile / f"{profile}.json").read_text())
+# The launcher keeps the game jar under the bare version, or only beside the Fabric profile.
+game_jar = META / "versions" / args.game / f"{args.game}.jar"
+classpath = [game_jar if game_jar.is_file() else META / "versions" / profile / f"{profile}.jar"]
 for library in info["libraries"]:
     download = library.get("downloads", {}).get("artifact", {})
     if download.get("path"):
@@ -70,7 +75,7 @@ for folder in ("config", "saves", "screenshots", "mods", "resourcepacks", "qa-ou
         shutil.rmtree(game / folder)
 (game / "mods").mkdir(parents=True)
 mods = [PROJECT / "build/qa/joinery-clientqa-1.jar",
-        artifact("net.fabricmc.fabric-api", "fabric-api", "0.169.2+26.4"),
+        Path(args.fabric_api) if args.fabric_api else artifact("net.fabricmc.fabric-api", "fabric-api", "0.169.2+26.4"),
         artifact("net.fabricmc.fabric-api", "fabric-client-gametest-api-v1", "6.0.25+fae1020b72")]
 if args.with_mod:
     mods.append(Path(args.mod_jar))
@@ -94,11 +99,10 @@ for stale in ("joinery-qa-result.json", "run-summary.json"):
 
 
 def extract_natives():
-    """Unpacks the Linux natives listed for 26.4 into qa/runs/natives-26.4, read from the launcher's library files."""
-    target = QA / "runs" / "natives-26.4"
+    """Unpacks the Linux natives listed for the game version into qa/runs/natives-<version>, from the launcher's library files."""
+    target = QA / "runs" / f"natives-{args.game}"
     target.mkdir(parents=True, exist_ok=True)
-    version = json.loads((META / "versions/26.4/26.4.json").read_text())
-    for library in version["libraries"]:
+    for library in info["libraries"]:
         path = library.get("downloads", {}).get("artifact", {}).get("path", "")
         if not path.endswith("-natives-linux.jar"):
             continue
@@ -124,7 +128,7 @@ command = ["choom", "-n", "500", "--", str(JAVA), "-Xmx2G", "-XX:ActiveProcessor
            *[f"-Djoinery.qa.{prop}" for prop in args.prop],
            f"-Dorg.lwjgl.librarypath={natives}", f"-Djava.library.path={natives}", "-Dfabric.log.disableAnsi=true",
            "-cp", os.pathsep.join(map(str, dict.fromkeys(classpath))), "net.fabricmc.loader.impl.launch.knot.KnotClient",
-           "--gameDir", str(game), "--version", "26.4", "--accessToken", "0", "--username", args.username,
+           "--gameDir", str(game), "--version", args.game, "--accessToken", "0", "--username", args.username,
            "--assetsDir", str(META / "assets"), "--assetIndex", info["assetIndex"]["id"]]
 
 

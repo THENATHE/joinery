@@ -1,11 +1,18 @@
 package com.thenathe.joinery.shapes;
 
+import com.thenathe.joinery.shapes.mixin.IngredientAccessor;
+import com.thenathe.joinery.shapes.mixin.ShapedRecipeAccessor;
+import com.thenathe.joinery.shapes.mixin.ShapelessRecipeAccessor;
+import com.thenathe.joinery.shapes.mixin.SingleItemRecipeAccessor;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagEntry;
@@ -51,8 +58,8 @@ public final class ShapeData {
         if (kind == null || kind == ShapeKind.BLOCK || family.get(ShapeKind.BLOCK) == null) {
             return false;
         }
-        for (Ingredient ingredient : recipe.placementInfo().ingredients()) {
-            Item item = ingredient.getSingleItem().map(holder -> holder.value()).orElse(null);
+        for (Ingredient ingredient : ingredientsOf(recipe)) {
+            Item item = singleItem(((IngredientAccessor) (Object) ingredient).joinery$values());
             ShapeFamily from = item == null ? null : Shapes.familyOf(item);
             if (from != null && from.kindOf(item) == kind) {
                 return false;
@@ -61,11 +68,31 @@ public final class ShapeData {
         return true;
     }
 
+    /**
+     * The one item an ingredient names, or null when it names a tag or several items.
+     *
+     * Recipes are sorted while the data packs load, and on some game versions that is before the tags are filled in.
+     * Asking a tag for its items then throws and the world never loads, so a tag is never opened here.
+     */
+    public static Item singleItem(HolderSet<Item> values) {
+        List<Holder<Item>> named = values.unwrap().right().orElse(List.of());
+        return named.size() == 1 ? named.get(0).value() : null;
+    }
+
+    private static List<Ingredient> ingredientsOf(Recipe<?> recipe) {
+        return switch (recipe) {
+            case ShapedRecipe shaped -> shaped.getIngredients().stream().flatMap(Optional::stream).toList();
+            case ShapelessRecipe shapeless -> ((ShapelessRecipeAccessor) shapeless).joinery$ingredients();
+            case StonecutterRecipe cutting -> List.of(cutting.input());
+            default -> List.of();
+        };
+    }
+
     private static Item resultOf(Recipe<?> recipe) {
         return switch (recipe) {
-            case ShapedRecipe shaped -> ((com.thenathe.joinery.shapes.mixin.ShapedRecipeAccessor) shaped).joinery$result().item().value();
-            case ShapelessRecipe shapeless -> ((com.thenathe.joinery.shapes.mixin.ShapelessRecipeAccessor) shapeless).joinery$result().item().value();
-            case StonecutterRecipe cutting -> ((com.thenathe.joinery.shapes.mixin.SingleItemRecipeAccessor) cutting).joinery$result().item().value();
+            case ShapedRecipe shaped -> ((ShapedRecipeAccessor) shaped).joinery$result().item().value();
+            case ShapelessRecipe shapeless -> ((ShapelessRecipeAccessor) shapeless).joinery$result().item().value();
+            case StonecutterRecipe cutting -> ((SingleItemRecipeAccessor) cutting).joinery$result().item().value();
             default -> null;
         };
     }

@@ -57,6 +57,7 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     private net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave play() {
+        createWorldScreen();
         game = context.worldBuilder().create();
         game.getConnection().waitForChunksRender();
         command("gamemode survival @a");
@@ -77,6 +78,21 @@ public final class JoineryQa implements FabricClientGameTest {
         var save = game.getWorldSave();
         game.close();
         return save;
+    }
+
+    /** The screen loads the data packs before any world exists, which is earlier than a world does. */
+    private void createWorldScreen() {
+        context.runOnClient(client -> net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(client, () -> { }));
+        boolean opened = false;
+        for (int tick = 0; tick < 400 && !opened; tick++) {
+            context.waitTick();
+            opened = context.computeOnClient(client ->
+                    client.gui.screen() instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen);
+        }
+        check("the create world screen opens", opened, context.computeOnClient(client -> String.valueOf(client.gui.screen())));
+        picture("create-world");
+        context.setScreen(() -> new net.minecraft.client.gui.screens.TitleScreen());
+        context.waitTicks(5);
     }
 
     // ---- what the data packs end up with --------------------------------------------------------

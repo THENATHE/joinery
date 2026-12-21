@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1+26.4
+
+- Fixed: worlds would not open or be created beside a mod or data pack whose recipe makes stairs, slabs or walls from a tag of items, such as Vanilla+ Features' woodcutting.
+
 ## 0.2.0+26.4 (first public release)
 
 - Copper shapes weather, and can be waxed and scraped. Copper in a shared space does the same, piece by piece.
