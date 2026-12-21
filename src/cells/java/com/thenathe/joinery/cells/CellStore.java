@@ -22,6 +22,7 @@ public final class CellStore {
     private final Map<Long, Cell> cells = new ConcurrentHashMap<>();
     private final AtomicLongArray filter = new AtomicLongArray(FILTER_BITS / 64);
     private final Set<Long> aging = ConcurrentHashMap.newKeySet();
+    private final Set<Long> copper = ConcurrentHashMap.newKeySet();
     /** Set while this mod itself changes a host block, so the change isn't taken for someone else's. */
     boolean changing;
 
@@ -43,6 +44,7 @@ public final class CellStore {
         if (cell == null || cell.isPlain()) {
             cells.remove(pos);
             aging.remove(pos);
+            copper.remove(pos);
             return;
         }
         cells.put(pos, cell);
@@ -51,6 +53,11 @@ public final class CellStore {
         } else {
             aging.remove(pos);
         }
+        if (cell.parts().stream().anyMatch(CopperParts::isCopper)) {
+            copper.add(pos);
+        } else {
+            copper.remove(pos);
+        }
         int bit = bit(pos);
         filter.getAndUpdate(bit >> 6, word -> word | 1L << bit);
     }
@@ -58,6 +65,16 @@ public final class CellStore {
     /** Where copper waits to age in a piece the game itself doesn't tick. */
     Set<Long> aging() {
         return aging;
+    }
+
+    /** True when a piece the game doesn't see as a block is copper that counts for the ageing of copper at this place. */
+    boolean hasCopperPieceNear(BlockPos pos) {
+        for (long packed : copper) {
+            if (BlockPos.of(packed).distManhattan(pos) <= CopperParts.REACH) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void forEachIn(ChunkPos chunk, BiConsumer<BlockPos, Cell> action) {

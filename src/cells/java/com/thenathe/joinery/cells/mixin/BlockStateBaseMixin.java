@@ -1,18 +1,30 @@
 package com.thenathe.joinery.cells.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
+import com.thenathe.joinery.cells.CopperParts;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.PipeBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** A shared space is as big and as solid as everything in it. Pieces measure themselves outside any level. */
@@ -52,6 +64,42 @@ abstract class BlockStateBaseMixin {
     private void joinery$keepSharedSpace(BlockPlaceContext context, CallbackInfoReturnable<Boolean> callback) {
         if (CellLevel.find(context.getLevel(), context.getClickedPos()) != null) {
             callback.setReturnValue(false);
+        }
+    }
+
+    /** A fence standing in a quarter of a shared space is a post: it doesn't reach for the neighbours of the space. */
+    @Inject(method = "updateShape", at = @At("HEAD"), cancellable = true)
+    private void joinery$keepPost(LevelReader level, ScheduledTickAccess ticks, BlockPos pos, Direction direction, BlockPos neighbourPos,
+            BlockState neighbourState, RandomSource random, CallbackInfoReturnable<BlockState> callback) {
+        if (joinery$isPost(level, pos, asState())) {
+            callback.setReturnValue(asState());
+        }
+    }
+
+    /** And the fences beside the space don't reach for the post. */
+    @ModifyReturnValue(method = "updateShape", at = @At("RETURN"))
+    private BlockState joinery$noArmTowardsPost(BlockState updated, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
+            Direction direction, BlockPos neighbourPos, BlockState neighbourState, RandomSource random) {
+        if (updated.getBlock() instanceof CrossCollisionBlock && direction.getAxis().isHorizontal()
+                && joinery$isPost(level, neighbourPos, neighbourState)) {
+            return updated.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(direction), false);
+        }
+        return updated;
+    }
+
+    @Unique
+    private static boolean joinery$isPost(LevelReader level, BlockPos pos, BlockState state) {
+        if (!(state.getBlock() instanceof CrossCollisionBlock) && !(state.getBlock() instanceof WallBlock)) {
+            return false;
+        }
+        Cell cell = CellLevel.find(level, pos);
+        return cell != null && cell.host(state).isMoved();
+    }
+
+    @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)
+    private void joinery$ageWithCopperPieces(ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo callback) {
+        if (CopperParts.tickBlock(level, pos, asState())) {
+            callback.cancel();
         }
     }
 }

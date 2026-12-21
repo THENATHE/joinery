@@ -51,6 +51,19 @@ public final class Sharing {
         return state.is(ALWAYS) || isStructural(state) || !doesSomething(state);
     }
 
+    /**
+     * A block that can't share because it does something, such as a bed or scaffolding, can still have a carpet under
+     * it. It stays the block in the world, so it goes on working. One that keeps things inside is left alone: it is
+     * taken out of the world for a moment while the carpet is mined.
+     */
+    public static boolean canBeCovered(BlockState state) {
+        if (state.is(NEVER) || state.isAir() || state.hasBlockEntity() && !(state.getBlock() instanceof BedBlock)) {
+            return false;
+        }
+        VoxelShape shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+        return !shape.isEmpty() && !Block.isShapeFullBlock(shape);
+    }
+
     /** Like {@link #canShare}, without the tags, which aren't known yet while models load. May say yes too often. */
     public static boolean couldShare(BlockState state) {
         return !state.isAir() && !state.hasBlockEntity()

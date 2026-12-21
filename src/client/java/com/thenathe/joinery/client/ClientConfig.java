@@ -30,7 +30,13 @@ public final class ClientConfig {
     public boolean ghost = true;
     /** In percent. */
     public int ghostStrength = 60;
+    public GhostWhen ghostSmall = GhostWhen.PLACING;
+    public GhostWhen ghostShapes = GhostWhen.PLACING;
+    public GhostWhen ghostBlocks = GhostWhen.PLACING;
+    public GhostWhen ghostMounts = GhostWhen.PLACING;
     public boolean keepToggle = false;
+    /** Puts a block anywhere there is room in the space that was clicked, without aiming at a quarter of it. */
+    public boolean autoPlace = false;
     /** In sixteenths of a block. */
     public int mountStep = 4;
 
@@ -78,6 +84,10 @@ public final class ClientConfig {
         if (accent == null) {
             accent = defaults.accent;
         }
+        ghostSmall = ghostSmall == null ? defaults.ghostSmall : ghostSmall;
+        ghostShapes = ghostShapes == null ? defaults.ghostShapes : ghostShapes;
+        ghostBlocks = ghostBlocks == null ? defaults.ghostBlocks : ghostBlocks;
+        ghostMounts = ghostMounts == null ? defaults.ghostMounts : ghostMounts;
         if (!MountNetworking.STEPS.contains(mountStep)) {
             mountStep = defaults.mountStep;
         }

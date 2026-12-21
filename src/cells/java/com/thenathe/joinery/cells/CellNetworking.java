@@ -63,11 +63,12 @@ public final class CellNetworking {
         }
     }
 
-    /** The player placed the block in their hand into a shared space. */
-    public record Place(InteractionHand hand, BlockHitResult hit) implements CustomPacketPayload {
+    /** The player placed the block in their hand into a shared space; {@code auto} asks for any free place in it. */
+    public record Place(InteractionHand hand, BlockHitResult hit, boolean auto) implements CustomPacketPayload {
         public static final Type<Place> TYPE = new Type<>(Shapes.id("place"));
         static final StreamCodec<RegistryFriendlyByteBuf, Place> CODEC = StreamCodec.composite(
-                InteractionHand.STREAM_CODEC, Place::hand, BlockHitResult.STREAM_CODEC, Place::hit, Place::new);
+                InteractionHand.STREAM_CODEC, Place::hand, BlockHitResult.STREAM_CODEC, Place::hit, ByteBufCodecs.BOOL, Place::auto,
+                Place::new);
 
         @Override
         public Type<Place> type() {
@@ -93,7 +94,7 @@ public final class CellNetworking {
         PayloadTypeRegistry.serverboundPlay().register(Place.TYPE, Place.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Focus.TYPE, Focus.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Place.TYPE, (payload, context) ->
-                place(context.player(), payload.hand(), payload.hit()));
+                place(context.player(), payload.hand(), payload.hit(), payload.auto()));
         ServerPlayNetworking.registerGlobalReceiver(Focus.TYPE, (payload, context) -> {
             if (BuildRights.mayChange(context.player(), payload.pos())) {
                 CellChanges.focus(context.player().level(), payload.pos(), payload.piece());
@@ -101,13 +102,13 @@ public final class CellNetworking {
         });
     }
 
-    private static void place(ServerPlayer player, InteractionHand hand, BlockHitResult hit) {
+    private static void place(ServerPlayer player, InteractionHand hand, BlockHitResult hit, boolean auto) {
         ServerLevel level = player.level();
         ItemStack stack = player.getItemInHand(hand);
         if (!BuildRights.mayChange(player, hit.getBlockPos()) || !stack.isItemEnabled(level.enabledFeatures())) {
             return;
         }
-        SharePlan plan = SharePlan.find(level, player, hand, stack, hit);
+        SharePlan plan = SharePlan.find(level, player, hand, stack, hit, auto);
         if (plan == null || !BuildRights.mayChange(player, plan.pos())) {
             return;
         }

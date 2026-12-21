@@ -70,6 +70,10 @@ public final class JoineryQa implements FabricClientGameTest {
         sharing();
         stacks();
         copper();
+        coverings();
+        posts();
+        plants();
+        anywhere();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
@@ -584,6 +588,158 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     // ---- helpers --------------------------------------------------------------------------------
+
+    /** A carpet goes under whatever leaves the floor free, also under blocks that can't share otherwise. */
+    private void coverings() {
+        String[] hosts = {"oak_slab[type=top]", "oak_stairs[half=top,facing=south]",
+                "joinery:vertical_stairs/minecraft/oak_stairs[facing=south]", "scaffolding", "red_bed[part=foot,facing=south]",
+                "oak_slab"};
+        String[] names = {"a top slab", "upside-down stairs", "a corner piece", "scaffolding", "a bed", "a bottom slab"};
+        for (int index = 0; index < hosts.length; index++) {
+            int x = 20 + index;
+            BlockPos pos = new BlockPos(x, -60, 3);
+            if (hosts[index].startsWith("red_bed")) {
+                command("setblock %d -60 4 red_bed[part=head,facing=south]".formatted(x));
+            }
+            command("setblock %d -60 3 %s".formatted(x, hosts[index]));
+            give("minecraft:red_carpet", 4);
+            stand(x + 0.5, -60, 1.2, 0, 30);
+            context.getInput().holdKey(InputConstants.KEY_LALT);
+            if (hosts[index].startsWith("red_bed")) {
+                click(x + 0.5, -59.44, 3.5);
+            } else if (hosts[index].equals("oak_slab")) {
+                click(x + 0.5, -59.5, 3.3);
+            } else {
+                click(x + 0.3, -60, 3.15);
+            }
+            context.getInput().releaseKey(InputConstants.KEY_LALT);
+            List<Piece> pieces = piecesAt(pos);
+            boolean onSlab = hosts[index].equals("oak_slab");
+            check("carpet with " + names[index], pieces.size() == 2 && !pieces.getFirst().state().toString().contains("red_carpet")
+                    && pieces.get(1).state().toString().contains("red_carpet") && pieces.get(1).dy() == (onSlab ? 8 : 0), pieces);
+        }
+        stand(22.5, -60, 0.5, 0, 25);
+        picture("carpets");
+        // Mining the carpet leaves the bed a bed.
+        stand(24.5, -60, 1.2, 0, 30);
+        look(24.5, -59.97, 3.02);
+        context.getInput().holdKey(options -> options.keyAttack);
+        context.waitTicks(30);
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(8);
+        List<Piece> bed = piecesAt(new BlockPos(24, -60, 3));
+        check("mining the carpet keeps the bed", bed.size() == 1 && bed.getFirst().state().toString().contains("red_bed"), bed);
+    }
+
+    /** Fences in the quarters of a space are posts, whatever stands beside the space, and four is the most. */
+    private void posts() {
+        BlockPos pos = new BlockPos(27, -60, 3);
+        command("setblock 28 -60 3 oak_fence");
+        give("minecraft:oak_fence", 8);
+        stand(27.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        for (double[] at : new double[][] {{0.25, 3.75}, {0.75, 3.75}, {0.25, 3.25}, {0.75, 3.25}}) {
+            click(27 + at[0], -60, at[1]);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        List<Piece> pieces = piecesAt(pos);
+        check("four fence posts in the quarters", pieces.size() == 4 && pieces.stream().allMatch(piece ->
+                piece.dx() != 0 && piece.dz() != 0 && !piece.state().toString().contains("true")), pieces);
+        picture("fence-posts");
+
+        // A fence placed the normal way stands in the middle; it moves to a quarter for the next one.
+        BlockPos second = new BlockPos(30, -60, 3);
+        command("setblock 30 -60 3 oak_fence");
+        give("minecraft:oak_fence", 8);
+        stand(30.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        for (double[] at : new double[][] {{0.25, 3.8}, {0.75, 3.8}, {0.2, 3.2}, {0.8, 3.2}, {0.2, 3.25}}) {
+            click(30 + at[0], -60, at[1]);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        List<Piece> around = piecesAt(second);
+        check("never a fifth post", around.size() == 4 && around.stream().allMatch(Piece::isMoved), around);
+    }
+
+    /** A plant only goes where it grows. */
+    private void plants() {
+        BlockPos onGrass = new BlockPos(32, -60, 3);
+        command("setblock 32 -61 3 grass_block");
+        command("setblock 32 -60 3 short_grass");
+        command("setblock 33 -60 3 oak_slab");
+        command("setblock 34 -61 3 grass_block");
+        command("setblock 34 -60 3 lantern");
+        give("minecraft:poppy", 8);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        stand(32.5, -60, 1.2, 0, 30);
+        click(32.5, -59.6, 3.5);
+        List<Piece> flower = piecesAt(onGrass);
+        check("a flower replaces short grass on the ground", flower.size() == 1 && flower.getFirst().state().is(Blocks.POPPY)
+                && flower.getFirst().dy() == 0, flower);
+        stand(33.5, -60, 1.2, 0, 30);
+        click(33.3, -59.5, 3.3);
+        List<Piece> slab = piecesAt(new BlockPos(33, -60, 3));
+        check("no flower on a slab", slab.size() == 1 && slab.getFirst().state().is(Blocks.OAK_SLAB), slab);
+        stand(34.5, -60, 1.2, 0, 30);
+        click(34.5, -59.45, 3.5);
+        List<Piece> lantern = piecesAt(new BlockPos(34, -60, 3));
+        check("a flower beside a lantern stands on the ground", lantern.stream().allMatch(piece -> piece.dy() == 0), lantern);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+    }
+
+    /** With the setting on, clicks on one spot fill the whole space. A lantern beside a step still gives light. */
+    private void anywhere() {
+        BlockPos pos = new BlockPos(36, -60, 3);
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().autoPlace = true);
+        give("minecraft:lantern", 8);
+        stand(36.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        for (int count = 0; count < 5; count++) {
+            click(36.3, -60, 3.3);
+        }
+        List<Piece> pieces = piecesAt(pos);
+        check("one spot fills the space", pieces.size() == 4, pieces);
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().autoPlace = false);
+
+        BlockPos lit = new BlockPos(38, -60, 3);
+        command("setblock 38 -60 3 joinery:vertical_step/minecraft/oak_stairs[facing=south]");
+        context.waitTicks(3);
+        var free = context.computeOnClient(client -> {
+            var box = client.level.getBlockState(lit).getShape(client.level, lit).bounds();
+            return new double[] {box.getCenter().x > 0.5 ? 0.25 : 0.75, box.getCenter().z > 0.5 ? 0.25 : 0.75};
+        });
+        stand(38.5, -60, 1.2, 0, 30);
+        click(38 + free[0], -60, 3 + free[1]);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        List<Piece> step = piecesAt(lit);
+        check("a lantern beside a vertical step", step.size() == 2, step);
+        check("it gives light", game.getServer().computeOnServer(server ->
+                server.overworld().getBrightness(LightLayer.BLOCK, lit)) == 15, "");
+        check("client light too", context.computeOnClient(client -> client.level.getBrightness(LightLayer.BLOCK, lit)) == 15, "");
+
+        give("joinery:vertical_stairs/minecraft/oak_stairs", 1);
+        check("upright stairs are called corner pieces", held().getHoverName().getString().endsWith("Corner Piece"),
+                held().getHoverName().getString());
+        check("copper beside a copper piece is counted with it", game.getServer().computeOnServer(server ->
+                !com.thenathe.joinery.cells.CopperParts.tickBlock(server.overworld(), lit, Blocks.STONE.defaultBlockState())), "");
+
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().ghostBlocks = com.thenathe.joinery.client.GhostWhen.ALWAYS);
+        give("minecraft:stone", 4);
+        stand(40.5, -60, 1.2, 0, 30);
+        look(40.5, -60, 3.5);
+        context.waitTicks(3);
+        picture("ghost-whole-block");
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().ghostBlocks = com.thenathe.joinery.client.GhostWhen.PLACING);
+    }
+
+    /** The host first, as it stands in the space, then the other pieces. */
+    private List<Piece> piecesAt(BlockPos pos) {
+        return game.getServer().computeOnServer(server -> {
+            var host = server.overworld().getBlockState(pos);
+            Cell cell = CellLevel.of(server.overworld()).get(pos);
+            return cell == null ? List.of(new Piece(host, 0, 0, 0)) : cell.pieces(host);
+        });
+    }
 
     private void server(java.util.function.Consumer<ServerPlayer> action) {
         game.getServer().runOnServer(server -> action.accept(server.getPlayerList().getPlayers().getFirst()));

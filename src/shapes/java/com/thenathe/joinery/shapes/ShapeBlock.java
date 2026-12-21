@@ -29,7 +29,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * A generated upright shape: vertical slab, vertical stairs or vertical step. {@link StepBlock} adds the half.
+ * A generated upright shape: vertical slab, corner piece (upright stairs) or vertical step. {@link StepBlock} adds the half.
  *
  * <p>For a vertical slab, FACING is the side the slab stands against. For the two corner shapes it names the corner
  * clockwise from its left end: north is north-west, east is north-east, south is south-east, west is south-west.
@@ -67,10 +67,15 @@ public class ShapeBlock extends Block implements SimpleWaterloggedBlock {
 
     @Override
     public MutableComponent getName() {
-        if (kind == ShapeKind.VERTICAL_SLAB || kind == ShapeKind.VERTICAL_STAIRS) {
+        if (kind == ShapeKind.VERTICAL_SLAB) {
             return Component.translatable("joinery.name.vertical", source.getName());
         }
-        String key = kind == ShapeKind.STEP ? "joinery.name.step" : "joinery.name.vertical_step";
+        // Upright stairs are called corner pieces. Their ids still say vertical_stairs, so saved worlds keep them.
+        String key = switch (kind) {
+            case STEP -> "joinery.name.step";
+            case VERTICAL_STAIRS -> "joinery.name.corner_piece";
+            default -> "joinery.name.vertical_step";
+        };
         return Component.translatable(key, Shapes.baseOfStairs(source).getBlock().getName());
     }
 

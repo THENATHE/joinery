@@ -6,6 +6,10 @@ import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellNetworking;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.SharePlan;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import com.thenathe.joinery.cells.mixin.BlockItemInvoker;
+import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.shapes.ShapeBlock;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,7 +37,7 @@ import net.minecraft.world.phys.Vec3;
 public final class PlacementGhost {
     private PlacementGhost() {}
 
-    /** The placement a click would make now, or null when the click should act as it normally does. */
+    /** The shared placement a click would make now, or null when the click should act as it normally does. */
     private static SharePlan plan(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
         ItemStack stack = player.getItemInHand(hand);
         if (player.isSpectator() || !player.mayBuild() || hit.getType() != HitResult.Type.BLOCK) {
@@ -42,7 +46,7 @@ public final class PlacementGhost {
         if (!JoineryClient.isSharing() && !completesShape(player, stack, hit)) {
             return null;
         }
-        return SharePlan.find(player.level(), player, hand, stack, hit);
+        return SharePlan.find(player.level(), player, hand, stack, hit, ClientConfig.get().autoPlace);
     }
 
     /**
@@ -63,8 +67,41 @@ public final class PlacementGhost {
         if (plan(player, hand, hit) == null) {
             return false;
         }
-        ClientPlayNetworking.send(new CellNetworking.Place(hand, hit));
+        ClientPlayNetworking.send(new CellNetworking.Place(hand, hit, ClientConfig.get().autoPlace));
         return true;
+    }
+
+    /** When the ghost shows for the block in this stack, by the kind of block it is. Null for anything else. */
+    private static GhostWhen ghostFor(ItemStack stack) {
+        if (!(stack.getItem() instanceof BlockItem item)) {
+            return null;
+        }
+        ClientConfig config = ClientConfig.get();
+        BlockState state = item.getBlock().defaultBlockState();
+        if (Sharing.isStructural(state)) {
+            return config.ghostShapes;
+        }
+        return Sharing.canShare(state) ? config.ghostSmall : config.ghostBlocks;
+    }
+
+    /** Where the game itself would put the held block: the ghost for a click that isn't a shared one. */
+    private static Piece ordinaryPlacement(LocalPlayer player, InteractionHand hand, BlockHitResult hit, BlockPos.MutableBlockPos at) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (player.isSpectator() || !player.mayBuild() || hit.getType() != HitResult.Type.BLOCK) {
+            return null;
+        }
+        BlockPlaceContext context = new BlockPlaceContext(player, hand, stack, hit);
+        if (!context.canPlace()) {
+            return null;
+        }
+        BlockState state = ((BlockItemInvoker) stack.getItem()).joinery$getPlacementState(context);
+        if (state == null) {
+            return null;
+        }
+        at.set(context.getClickedPos());
+        // A flower is drawn where the game will shift it to.
+        Vec3 shift = state.getOffset(at);
+        return new Piece(state, (int) Math.round(shift.x * 16), (int) Math.round(shift.y * 16), (int) Math.round(shift.z * 16));
     }
 
     static void submit(LevelSubmitContext context) {
@@ -72,22 +109,37 @@ public final class PlacementGhost {
         if (client.player == null || !ClientConfig.get().ghost || !(client.hitResult instanceof BlockHitResult hit)) {
             return;
         }
-        SharePlan plan = null;
         for (InteractionHand hand : InteractionHand.values()) {
-            plan = plan == null ? plan(client.player, hand, hit) : plan;
+            GhostWhen when = ghostFor(client.player.getItemInHand(hand));
+            if (when == null) {
+                continue;
+            }
+            SharePlan plan = plan(client.player, hand, hit);
+            if (plan != null) {
+                draw(context, plan.pos(), plan.piece());
+                return;
+            }
+            if (when == GhostWhen.ALWAYS || JoineryClient.isSharing()) {
+                BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+                Piece piece = ordinaryPlacement(client.player, hand, hit, at);
+                if (piece != null) {
+                    draw(context, at, piece);
+                    return;
+                }
+            }
         }
-        if (plan == null) {
-            return;
-        }
-        Piece piece = plan.piece();
+    }
+
+    private static void draw(LevelSubmitContext context, BlockPos pos, Piece piece) {
+        Minecraft client = Minecraft.getInstance();
         List<BlockStateModelPart> parts = new ArrayList<>();
         client.getModelManager().getBlockStateModelSet().get(piece.state())
-                .collectParts(RandomSource.create(piece.state().getSeed(plan.pos())), parts);
+                .collectParts(RandomSource.create(piece.state().getSeed(pos)), parts);
         Vec3 camera = context.levelState().cameraRenderState.pos;
         PoseStack pose = context.poseStack();
         pose.pushPose();
-        pose.translate(plan.pos().getX() - camera.x + piece.dx() / 16.0, plan.pos().getY() - camera.y + piece.dy() / 16.0,
-                plan.pos().getZ() - camera.z + piece.dz() / 16.0);
+        pose.translate(pos.getX() - camera.x + piece.dx() / 16.0, pos.getY() - camera.y + piece.dy() / 16.0,
+                pos.getZ() - camera.z + piece.dz() / 16.0);
         // A hair larger, so a ghost against another block's face doesn't flicker.
         pose.translate(0.5, 0.5, 0.5);
         pose.scale(1.002f, 1.002f, 1.002f);

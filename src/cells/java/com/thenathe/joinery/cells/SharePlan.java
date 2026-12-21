@@ -12,6 +12,10 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.VegetationBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
@@ -54,19 +58,33 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         }
     }
 
-    /** Works out the placement, or returns null when the block can't share the space that was aimed at. */
-    public static SharePlan find(Level level, Player player, InteractionHand hand, ItemStack stack, BlockHitResult hit) {
-        ServerSettings settings = ServerSettings.in(level);
-        if (!settings.sharedSpaces) {
+    /**
+     * Works out the placement, or returns null when the block can't share the space that was aimed at. With
+     * {@code auto} the piece goes wherever there is room in the space that was clicked, not only where the click landed.
+     */
+    public static SharePlan find(Level level, Player player, InteractionHand hand, ItemStack stack, BlockHitResult hit, boolean auto) {
+        if (!ServerSettings.in(level).sharedSpaces) {
             return null;
         }
         if (!(stack.getItem() instanceof BlockItem item) || !Sharing.canShare(item.getBlock().defaultBlockState())) {
             return null;
         }
-        BlockPos target = targetOf(hit);
+        BlockPos inFront = targetOf(hit);
+        if (auto && !inFront.equals(hit.getBlockPos())) {
+            // Any face of a block stands for the space it is in.
+            SharePlan plan = find(level, player, hand, stack, hit, item, hit.getBlockPos(), true);
+            if (plan != null) {
+                return plan;
+            }
+        }
+        return find(level, player, hand, stack, hit, item, inFront, auto);
+    }
+
+    private static SharePlan find(Level level, Player player, InteractionHand hand, ItemStack stack, BlockHitResult hit, BlockItem item,
+            BlockPos target, boolean auto) {
         BlockState existing = level.getBlockState(target);
         boolean empty = existing.canBeReplaced() && !Sharing.isStructural(existing) && CellLevel.find(level, target) == null;
-        if (!empty && !Sharing.canShare(existing)) {
+        if (!empty && !Sharing.canShare(existing) && !Sharing.canBeCovered(existing)) {
             return null;
         }
         Vec3 hitInCell = hit.getLocation().subtract(target.getX(), target.getY(), target.getZ());
@@ -75,7 +93,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         Cell cell = CellLevel.find(level, target);
         Piece host = empty ? null : cell == null ? new Piece(existing, 0, 0, 0) : cell.host(existing);
         List<Piece> parts = cell == null || empty ? List.of() : cell.parts();
-        if (parts.size() + 2 > settings.piecesPerSpace) {
+        if (parts.size() + 2 > ServerSettings.in(level).piecesPerSpace) {
             return null;
         }
 
@@ -83,15 +101,20 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         SharePlan plan;
         if (Sharing.isStructural(item.getBlock().defaultBlockState())) {
             // Into an empty space these place the normal way.
-            plan = empty ? null : structural(target, item, host, parts, aim);
+            plan = empty ? null : structural(target, item, host, parts, aim, auto);
         } else {
             BlockState state = ((BlockItemInvoker) item).joinery$getPlacementState(context);
             if (state == null && empty) {
                 return null;
             }
-            plan = small(target, state == null ? item.getBlock().defaultBlockState() : state, host, parts, hitInCell, aim, face);
+            plan = small(level, target, state == null ? item.getBlock().defaultBlockState() : state, host, parts, hitInCell, aim, auto);
         }
-        return plan != null && isClearOfEntities(level, plan) ? plan : null;
+        if (plan == null || !isClearOfEntities(level, plan)) {
+            return null;
+        }
+        // A block that does something stays the block in the world, and only takes a carpet.
+        boolean coverOnly = host != null && !Sharing.canShare(host.state());
+        return coverOnly && !isFlat(plan.piece.outline()) ? null : plan;
     }
 
     /** The space the click points into: the block that was hit if its shape leaves room there, or the one in front. */
@@ -101,7 +124,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
     }
 
     /** Picks the way round that fills the spot aimed at and touches nothing already there. */
-    private static SharePlan structural(BlockPos pos, BlockItem item, Piece host, List<Piece> parts, Vec3 aim) {
+    private static SharePlan structural(BlockPos pos, BlockItem item, Piece host, List<Piece> parts, Vec3 aim, boolean auto) {
         Piece best = null;
         double bestDistance = Double.MAX_VALUE;
         for (BlockState state : item.getBlock().getStateDefinition().getPossibleStates()) {
@@ -112,7 +135,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
             }
             Piece piece = new Piece(state, 0, 0, 0);
             VoxelShape shape = piece.outline();
-            if (!contains(shape, aim) || !fits(piece, host, parts)) {
+            if (!auto && !contains(shape, aim) || !fits(piece, host, parts)) {
                 continue;
             }
             double distance = shape.bounds().getCenter().distanceToSqr(aim);
@@ -124,37 +147,62 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         return best == null ? null : new SharePlan(pos, best, host);
     }
 
-    private static SharePlan small(BlockPos pos, BlockState state, Piece host, List<Piece> parts, Vec3 hit, Vec3 aim, Direction face) {
-        BlockState dry = state.hasProperty(BlockStateProperties.WATERLOGGED) && host != null
-                ? state.setValue(BlockStateProperties.WATERLOGGED, false) : state;
-        Piece centered = new Piece(dry, 0, 0, 0);
-        VoxelShape shape = centered.outline();
+    private static SharePlan small(Level level, BlockPos pos, BlockState state, Piece host, List<Piece> parts, Vec3 hit, Vec3 aim,
+            boolean auto) {
+        BlockState dry = alone(state.hasProperty(BlockStateProperties.WATERLOGGED) && host != null
+                ? state.setValue(BlockStateProperties.WATERLOGGED, false) : state);
+        VoxelShape shape = new Piece(dry, 0, 0, 0).outline();
         if (shape.isEmpty()) {
             return null;
         }
-        int dx = 0;
-        int dz = 0;
-        if (isSlotSized(shape)) {
-            dx = aim.x > 0.5 ? SLOT : -SLOT;
-            dz = aim.z > 0.5 ? SLOT : -SLOT;
+        if (!isSlotSized(shape)) {
+            return small(level, pos, dry, 0, 0, host, parts, hit);
         }
-        boolean hanging = dry.getValueOrElse(BlockStateProperties.HANGING, false);
-        int dy = hanging ? 0 : restingHeight(host, parts, hit, dx, dz, face);
-        Piece piece = new Piece(dry, dx, dy, dz);
-        if (fits(piece, host, parts)) {
-            return new SharePlan(pos, piece, host);
-        }
-        // A lone small block stands in the middle of its space; let it step aside for the second one.
-        if (host != null && parts.isEmpty() && !host.isMoved() && !Sharing.isStructural(host.state()) && isSlotSized(host.outline())) {
-            int[][] asides = {{-dx, dz}, {dx, -dz}, {-dx, -dz}};
-            for (int[] aside : asides) {
-                Piece moved = new Piece(host.state(), aside[0], 0, aside[1]);
-                if (fits(piece, moved, List.of())) {
-                    return new SharePlan(pos, piece, moved);
-                }
+        int dx = aim.x > 0.5 ? SLOT : -SLOT;
+        int dz = aim.z > 0.5 ? SLOT : -SLOT;
+        // The quarter aimed at first; the others are only tried when any free place will do.
+        int[][] slots = {{dx, dz}, {-dx, dz}, {dx, -dz}, {-dx, -dz}};
+        for (int[] slot : slots) {
+            SharePlan plan = small(level, pos, dry, slot[0], slot[1], host, parts, hit);
+            if (plan != null || !auto) {
+                return plan;
             }
         }
         return null;
+    }
+
+    private static SharePlan small(Level level, BlockPos pos, BlockState state, int dx, int dz, Piece host, List<Piece> parts, Vec3 hit) {
+        boolean hanging = state.getValueOrElse(BlockStateProperties.HANGING, false);
+        int dy = hanging ? 0 : restingHeight(host, parts, hit, dx, dz);
+        Piece piece = new Piece(state, dx, dy, dz);
+        // On the ground a piece needs what its block always needs. A plant grows nowhere else.
+        if (dy == 0 ? !state.canSurvive(level, pos) : state.getBlock() instanceof VegetationBlock) {
+            return null;
+        }
+        boolean inSlot = dx != 0 || dz != 0;
+        // A lone small block stands in the middle of its space, across all four quarters. It steps aside for another.
+        boolean hostInTheWay = inSlot && host != null && !host.isMoved() && Sharing.canShare(host.state())
+                && !Sharing.isStructural(host.state()) && isSlotSized(host.outline());
+        if (!hostInTheWay) {
+            return fits(piece, host, parts) ? new SharePlan(pos, piece, host) : null;
+        }
+        int[][] asides = {{-dx, dz}, {dx, -dz}, {-dx, -dz}};
+        for (int[] aside : asides) {
+            Piece moved = new Piece(host.state(), aside[0], 0, aside[1]);
+            if (fits(moved, null, parts) && fits(piece, moved, parts)) {
+                return new SharePlan(pos, piece, moved);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A fence or a pane as it stands on its own. In a quarter of a space it is a post, and it would otherwise reach
+     * for the neighbours of the whole space.
+     */
+    private static BlockState alone(BlockState state) {
+        Block block = state.getBlock();
+        return block instanceof CrossCollisionBlock || block instanceof WallBlock ? block.defaultBlockState() : state;
     }
 
     /** Narrow blocks that stand in the middle. A wall torch is narrow too, but belongs against its wall. */
@@ -164,14 +212,21 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
                 && Math.abs(box.getCenter().x - 0.5) < 0.07 && Math.abs(box.getCenter().z - 0.5) < 0.07;
     }
 
-    /** How high the surface under the new piece is, in sixteenths: the one clicked, or the highest below the aim. */
-    private static int restingHeight(Piece host, List<Piece> parts, Vec3 hit, int dx, int dz, Direction face) {
-        if (face == Direction.UP) {
-            return (int) Math.round(hit.y * 16);
-        }
+    public static boolean isFlat(VoxelShape shape) {
+        return shape.max(Direction.Axis.Y) - shape.min(Direction.Axis.Y) <= FLAT;
+    }
+
+    /**
+     * How high the surface under the new piece is, in sixteenths: the highest one at or below the click. Only
+     * building pieces and carpets are surfaces; nothing stands on a lantern or a flower.
+     */
+    private static int restingHeight(Piece host, List<Piece> parts, Vec3 hit, int dx, int dz) {
         double height = 0;
         for (Piece piece : all(host, parts)) {
             VoxelShape shape = piece.outline();
+            if (!Sharing.isStructural(piece.state()) && !isFlat(shape)) {
+                continue;
+            }
             double top = shape.max(Direction.Axis.Y, 0.5 + dx / 16.0, 0.5 + dz / 16.0);
             if (top <= hit.y + 1.0E-4 && top > height) {
                 height = top;
@@ -195,13 +250,17 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         if (box.minY < -1.0E-4 || box.maxY > 1.5 || !piece.collision().isEmpty() && piece.collision().max(Direction.Axis.Y) > 1.5) {
             return false;
         }
-        boolean flat = box.getYsize() <= FLAT;
+        boolean flat = isFlat(shape);
         for (Piece other : all(host, parts)) {
             VoxelShape otherShape = other.outline();
-            boolean otherFlat = otherShape.max(Direction.Axis.Y) - otherShape.min(Direction.Axis.Y) <= FLAT;
-            // A carpet may lie under or around anything that isn't another carpet or a building piece.
-            if (flat != otherFlat && !Sharing.isStructural(flat ? other.state() : piece.state())) {
-                continue;
+            boolean otherFlat = isFlat(otherShape);
+            if (flat != otherFlat) {
+                // A carpet lies under and around anything else, as long as some of it still shows.
+                VoxelShape carpet = flat ? shape : otherShape;
+                if (Shapes.joinIsNotEmpty(carpet, flat ? otherShape : shape, BooleanOp.ONLY_FIRST)) {
+                    continue;
+                }
+                return false;
             }
             if (Shapes.joinIsNotEmpty(shape, otherShape, BooleanOp.AND)) {
                 return false;

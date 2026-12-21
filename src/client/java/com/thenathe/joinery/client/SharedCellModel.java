@@ -2,6 +2,12 @@ package com.thenathe.joinery.client;
 
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.Piece;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import java.util.List;
+import com.thenathe.joinery.cells.Sharing;
+import com.thenathe.joinery.cells.SharePlan;
 import com.thenathe.joinery.cells.PieceDrawing;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
@@ -22,6 +28,8 @@ import net.minecraft.world.phys.Vec3;
  */
 final class SharedCellModel extends WrapperBlockStateModel {
     private static final Predicate<Direction> DRAW_ALL_FACES = direction -> false;
+    private static final float DRAWN_IN = 0.996f;
+    private static final float LIFT = 0.002f;
 
     SharedCellModel(BlockStateModel wrapped) {
         super(wrapped);
@@ -54,8 +62,42 @@ final class SharedCellModel extends WrapperBlockStateModel {
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
             random.setSeed(part.state().getSeed(pos));
-            emit(models.get(part.state()), part, shift, emitter, level, pos, random);
+            if (liesUnderBuildingPiece(part, cell.pieces(state))) {
+                emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
+            } else {
+                emit(models.get(part.state()), part, shift, emitter, level, pos, random);
+            }
         }
+    }
+
+    /** True for a carpet that runs under stairs or a corner piece standing in the same space. */
+    private static boolean liesUnderBuildingPiece(Piece piece, List<Piece> pieces) {
+        VoxelShape shape = piece.outline();
+        if (!SharePlan.isFlat(shape)) {
+            return false;
+        }
+        for (Piece other : pieces) {
+            if (other != piece && Sharing.isStructural(other.state()) && Shapes.joinIsNotEmpty(shape, other.outline(), BooleanOp.AND)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Draws a carpet a hair smaller. Where it runs under a building piece its sides would lie exactly in that piece's
+     * faces and flicker; drawn in a little, that part is hidden inside the piece and the rest looks the same.
+     */
+    private static void emitDrawnIn(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,
+            BlockPos pos, RandomSource random) {
+        emitter.pushTransform(quad -> {
+            for (int vertex = 0; vertex < 4; vertex++) {
+                quad.pos(vertex, 0.5f + (quad.x(vertex) - 0.5f) * DRAWN_IN, quad.y(vertex) + LIFT, 0.5f + (quad.z(vertex) - 0.5f) * DRAWN_IN);
+            }
+            return true;
+        });
+        emit(model, piece, shift, emitter, level, pos, random);
+        emitter.popTransform();
     }
 
     private static void emit(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,

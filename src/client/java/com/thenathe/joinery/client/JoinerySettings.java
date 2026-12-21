@@ -11,6 +11,7 @@ import com.thenathe.joinery.config.SettingsNetworking;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -64,8 +65,14 @@ public final class JoinerySettings {
                 .add(toggle("ghost", defaults.ghost, () -> config.ghost, value -> config.ghost = value))
                 .add(Setting.slider("ghost_strength", defaults.ghostStrength, ClientConfig.LEAST_GHOST_STRENGTH, 100, 5,
                         value -> Component.literal(value + "%"), () -> config.ghostStrength, value -> config.ghostStrength = value))
+                .note("ghost_when")
+                .add(ghostWhen("ghost_small", defaults.ghostSmall, () -> config.ghostSmall, value -> config.ghostSmall = value))
+                .add(ghostWhen("ghost_shapes", defaults.ghostShapes, () -> config.ghostShapes, value -> config.ghostShapes = value))
+                .add(ghostWhen("ghost_blocks", defaults.ghostBlocks, () -> config.ghostBlocks, value -> config.ghostBlocks = value))
+                .add(ghostWhen("ghost_mounts", defaults.ghostMounts, () -> config.ghostMounts, value -> config.ghostMounts = value))
                 .caption("keys")
                 .add(toggle("keep_toggle", defaults.keepToggle, () -> config.keepToggle, value -> config.keepToggle = value))
+                .add(toggle("auto_place", defaults.autoPlace, () -> config.autoPlace, value -> config.autoPlace = value))
                 .caption("mounts")
                 .add(Setting.choice("mount_step", MOUNT_STEPS.indexOf(defaults.mountStep),
                         MOUNT_STEPS.stream().<Component>map(step -> Component.translatable("joinery.mount_step." + step)).toList(),
@@ -98,6 +105,12 @@ public final class JoinerySettings {
                 .add(Setting.slider("pieces_per_space", defaults.piecesPerSpace, 2, ServerSettings.MOST_PIECES, 1,
                         value -> Component.literal(Integer.toString(value)), () -> settings.piecesPerSpace, value -> settings.piecesPerSpace = value))
                 .add(toggle("off_grid_mounts", defaults.offGridMounts, () -> settings.offGridMounts, value -> settings.offGridMounts = value));
+    }
+
+    private static Setting ghostWhen(String key, GhostWhen defaultValue, Supplier<GhostWhen> getter, Consumer<GhostWhen> setter) {
+        return Setting.choice(key, defaultValue.ordinal(),
+                List.of(Component.translatable("joinery.ghost_when.placing"), Component.translatable("joinery.ghost_when.always")),
+                () -> getter.get().ordinal(), value -> setter.accept(GhostWhen.values()[value]));
     }
 
     private static Setting toggle(String key, boolean defaultValue, BooleanSupplier getter, Consumer<Boolean> setter) {

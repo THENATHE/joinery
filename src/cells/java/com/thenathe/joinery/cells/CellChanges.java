@@ -133,7 +133,11 @@ public final class CellChanges {
 
     private static Piece bestHost(List<Piece> pieces) {
         return pieces.stream().max(Comparator
-                .<Piece>comparingInt(piece -> piece.dy() == 0 ? 1 : 0)
+                // A block that does something only goes on doing it as the block in the world.
+                .<Piece>comparingInt(piece -> Sharing.canShare(piece.state()) ? 0 : 1)
+                .thenComparingInt(piece -> piece.dy() == 0 ? 1 : 0)
+                // Light engines from other mods only see the light of the block in the world.
+                .thenComparingInt(piece -> piece.dy() == 0 ? piece.state().getLightEmission() : 0)
                 .thenComparingDouble(piece -> volume(piece.collision()))
                 // Equal pieces keep their order, so the host doesn't change back and forth.
                 .thenComparingInt(piece -> -pieces.indexOf(piece))).orElseThrow();
@@ -170,6 +174,9 @@ public final class CellChanges {
             } finally {
                 store.changing = false;
             }
+        } else if ((flags & Block.UPDATE_NEIGHBORS) != 0) {
+            // The same block moved within its space: a fence beside it may have to let go of it.
+            host.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
         }
         level.getChunkSource().getLightEngine().checkBlock(pos);
         if (level instanceof ServerLevel serverLevel) {
@@ -186,7 +193,7 @@ public final class CellChanges {
 
     /** Copper that ages or is waxed is another block, but the space it is in stays as it was. */
     private static boolean fillsSamePlace(BlockState before, BlockState after) {
-        return Sharing.canShare(after) && !Shapes.joinIsNotEmpty(new Piece(before, 0, 0, 0).outline(),
+        return (Sharing.canShare(after) || Sharing.canBeCovered(after)) && !Shapes.joinIsNotEmpty(new Piece(before, 0, 0, 0).outline(),
                 new Piece(after, 0, 0, 0).outline(), BooleanOp.NOT_SAME);
     }
 }

@@ -23,7 +23,7 @@ Without a key held or switched on, clicks place blocks as they always have.
   and gives back what was placed. A piece that loses what it stands on drops. Blocks that do something, such as levers
   and chests, can't share yet.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
-  gets a vertical slab, and every stairs a step, vertical stairs and vertical step. They take their looks from the
+  gets a vertical slab, and every stairs a step, corner piece (upright stairs) and vertical step. They take their looks from the
   block itself, so modded blocks and resource packs work without extra files.
 - **No shape recipes.** Crafting and stonecutting recipes for shapes in a family are removed.
 - **Stacking.** A picked-up shape joins a stack of its family you already carry, in that stack's shape. B covers the
