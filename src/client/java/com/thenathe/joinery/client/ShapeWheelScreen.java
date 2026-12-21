@@ -7,6 +7,7 @@ import com.thenathe.joinery.shapes.ShapeFamily;
 import com.thenathe.joinery.shapes.ShapeKind;
 import com.thenathe.joinery.shapes.ShapeNetworking;
 import java.util.List;
+import java.util.function.IntConsumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -17,19 +18,26 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Picks the shape of the held stack while its key is down. It opens as a wheel; the first scroll swaps the wheel for
- * a strip above the hotbar that steps through the shapes. Letting go chooses.
+ * Picks the shape of the held stack while its key is down, or one of any other short list of options. It opens as a
+ * wheel; the first scroll swaps the wheel for a strip above the hotbar that steps through them. Letting go chooses.
  */
 public final class ShapeWheelScreen extends Screen {
     private static final int STRIP_SLOT = 22;
     // Clears the name of the held item, which vanilla shows above the hotbar.
     private static final int STRIP_ABOVE_HUD = 50;
 
-    private final List<ShapeKind> kinds;
-    private final List<ItemStack> icons;
-    private final ShapeFamily family;
+    /** One thing to pick. The icon is drawn in a square of 16 pixels with its corner at the point given. */
+    public record Option(Component label, Icon icon) {}
+
+    @FunctionalInterface
+    public interface Icon {
+        void draw(GuiGraphicsExtractor graphics, int x, int y);
+    }
+
+    private final List<Option> options;
     private final InputConstants.Key opener;
     private final int heldIndex;
+    private final IntConsumer chosen;
     private int centerX;
     private int centerY;
     private int radius;
@@ -37,16 +45,29 @@ public final class ShapeWheelScreen extends Screen {
     private List<RadialGeometry.Run> ring = List.of();
     private int stripIndex = -1;
 
-    public ShapeWheelScreen(ShapeFamily family, Item held, InputConstants.Key opener) {
-        super(Component.translatable("joinery.wheel.title"));
-        this.family = family;
+    /**
+     * @param heldIndex the option in use now, or -1 when it is none of them
+     * @param chosen    told the option picked, unless it is the one in use or the player cancels
+     */
+    public ShapeWheelScreen(Component title, List<Option> options, int heldIndex, InputConstants.Key opener, IntConsumer chosen) {
+        super(title);
+        this.options = options;
         this.opener = opener;
-        this.kinds = family.kinds();
-        this.icons = kinds.stream().map(kind -> new ItemStack(family.get(kind))).toList();
-        this.heldIndex = kinds.indexOf(family.kindOf(held));
+        this.heldIndex = heldIndex;
+        this.chosen = chosen;
         if (ClientConfig.get().openAsStrip) {
             this.stripIndex = Math.max(heldIndex, 0);
         }
+    }
+
+    public static ShapeWheelScreen forShapes(ShapeFamily family, Item held, InputConstants.Key opener) {
+        List<ShapeKind> kinds = family.kinds();
+        List<Option> options = kinds.stream().map(kind -> {
+            ItemStack icon = new ItemStack(family.get(kind));
+            return new Option(Component.translatable(kind.translationKey()), (graphics, x, y) -> graphics.fakeItem(icon, x, y));
+        }).toList();
+        return new ShapeWheelScreen(Component.translatable("joinery.wheel.title"), options, kinds.indexOf(family.kindOf(held)), opener,
+                index -> ClientPlayNetworking.send(new ShapeNetworking.SetShape(family.get(kinds.get(index)))));
     }
 
     @Override
@@ -56,7 +77,7 @@ public final class ShapeWheelScreen extends Screen {
         centerY = layout.centerY();
         radius = layout.radius();
         innerRadius = (int) (radius * INNER_RADIUS_RATIO);
-        ring = RadialGeometry.ring(innerRadius, radius, kinds.size());
+        ring = RadialGeometry.ring(innerRadius, radius, options.size());
         centerCursor();
     }
 
@@ -69,7 +90,7 @@ public final class ShapeWheelScreen extends Screen {
     }
 
     private int wheelSelection(double x, double y) {
-        return RadialGeometry.selection(x - centerX, y - centerY, innerRadius, radius + OUTSIDE_MARGIN, kinds.size());
+        return RadialGeometry.selection(x - centerX, y - centerY, innerRadius, radius + OUTSIDE_MARGIN, options.size());
     }
 
     private int selection() {
@@ -84,7 +105,7 @@ public final class ShapeWheelScreen extends Screen {
         int selected = selection();
         onClose();
         if (selected >= 0 && selected != heldIndex) {
-            ClientPlayNetworking.send(new ShapeNetworking.SetShape(family.get(kinds.get(selected))));
+            chosen.accept(selected);
         }
     }
 
@@ -92,7 +113,7 @@ public final class ShapeWheelScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (scrollY != 0) {
             int from = isStrip() ? stripIndex : Math.max(heldIndex, 0);
-            stripIndex = Math.floorMod(from + (scrollY > 0 ? -1 : 1), kinds.size());
+            stripIndex = Math.floorMod(from + (scrollY > 0 ? -1 : 1), options.size());
         }
         return true;
     }
@@ -168,16 +189,16 @@ public final class ShapeWheelScreen extends Screen {
     }
 
     private void drawStrip(GuiGraphicsExtractor graphics) {
-        int left = centerX - kinds.size() * STRIP_SLOT / 2;
+        int left = centerX - options.size() * STRIP_SLOT / 2;
         int top = height - HUD_HEIGHT - STRIP_ABOVE_HUD;
-        for (int index = 0; index < kinds.size(); index++) {
+        for (int index = 0; index < options.size(); index++) {
             boolean selected = index == stripIndex;
             int x = left + index * STRIP_SLOT;
             if (selected) {
                 graphics.fill(x - 1, top - 1, x + STRIP_SLOT, top + STRIP_SLOT, GOLD);
             }
             graphics.fill(x, top, x + STRIP_SLOT - 1, top + STRIP_SLOT - 1, selected ? SECTOR_HOVERED : SECTOR);
-            graphics.fakeItem(icons.get(index), x + 2, top + 2);
+            options.get(index).icon().draw(graphics, x + 2, top + 2);
         }
         graphics.centeredText(font, label(stripIndex), centerX, top - 13, TEXT);
     }
@@ -186,14 +207,14 @@ public final class ShapeWheelScreen extends Screen {
         int selected = selection();
         for (RadialGeometry.Run run : ring) {
             boolean hovered = run.sector() == selected;
-            double angle = RadialGeometry.angle(run.sector(), kinds.size());
+            double angle = RadialGeometry.angle(run.sector(), options.size());
             int push = hovered ? HOVER_SECTOR_OFFSET : 0;
             int x = centerX + run.x() + (int) Math.round(Math.cos(angle) * push);
             int y = centerY + run.y() + (int) Math.round(Math.sin(angle) * push);
             graphics.fill(x, y, x + run.length(), y + 1, hovered ? SECTOR_HOVERED : SECTOR);
         }
         graphics.centeredText(font, title, centerX, Math.max(8, centerY - radius - TITLE_ABOVE), GOLD);
-        for (int index = 0; index < kinds.size(); index++) {
+        for (int index = 0; index < options.size(); index++) {
             drawIcon(graphics, index, index == selected);
         }
         graphics.fill(centerX - 2, centerY - 2, centerX + 2, centerY + 2, GOLD);
@@ -207,17 +228,17 @@ public final class ShapeWheelScreen extends Screen {
     }
 
     private void drawIcon(GuiGraphicsExtractor graphics, int index, boolean hovered) {
-        double angle = RadialGeometry.angle(index, kinds.size());
+        double angle = RadialGeometry.angle(index, options.size());
         double distance = radius * ICON_RADIUS_RATIO + (hovered ? HOVER_ICON_OFFSET : 0);
         float scale = hovered ? HOVER_ICON_SCALE : 1;
         graphics.pose().pushMatrix();
         graphics.pose().translate(centerX + Math.round(Math.cos(angle) * distance), centerY + Math.round(Math.sin(angle) * distance));
         graphics.pose().scale(scale, scale);
-        graphics.fakeItem(icons.get(index), -8, -8);
+        options.get(index).icon().draw(graphics, -8, -8);
         graphics.pose().popMatrix();
     }
 
     private Component label(int index) {
-        return Component.translatable(kinds.get(index).translationKey());
+        return options.get(index).label();
     }
 }

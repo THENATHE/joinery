@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.DiodeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -28,6 +29,8 @@ public final class Mounts implements ModInitializer {
     /** How far behind a frame or painting the surface is looked for. */
     private static final double BEHIND = 1.0 / 32;
     private static final double PAINTING_SAMPLE = 0.25;
+    /** How far a block may reach in over the edge of something already hung before it knocks it off. */
+    private static final double EDGE = 1.0 / 8;
 
     public static final AttachmentType<Mount> MOUNT = AttachmentRegistry.create(Shapes.id("mount"), builder ->
             builder.persistent(Mount.CODEC).syncWith(Mount.STREAM_CODEC, AttachmentSyncPredicate.all()));
@@ -35,6 +38,8 @@ public final class Mounts implements ModInitializer {
     @Override
     public void onInitialize() {
         MountNetworking.register();
+        PaintingSizes.register();
+        FrameVisibility.register();
     }
 
     public static Mount of(Entity entity) {
@@ -49,6 +54,41 @@ public final class Mounts implements ModInitializer {
     /** Whether something off the grid still has its surface, and no block or other picture in its way. */
     public static boolean holds(HangingEntity entity, Mount mount) {
         return fits(entity.level(), roomFor(entity), front(entity, mount), entity instanceof ItemFrame, entity);
+    }
+
+    /**
+     * Whether something already hung keeps hanging: what it hangs on is still there, and no block has been put
+     * where it is. A block that only reaches over its edge, or another picture close by, doesn't knock it off.
+     */
+    public static boolean staysUp(HangingEntity entity) {
+        Level level = entity.level();
+        AABB box = entity.getBoundingBox();
+        Mount mount = of(entity);
+        Direction front = mount == null ? entity.getDirection() : front(entity, mount);
+        boolean isFrame = entity instanceof ItemFrame;
+        boolean supported = mount == null ? isSupported(level, entity, isFrame) : isBacked(level, box, front, isFrame);
+        return supported && level.noBlockCollision(entity, core(box, front.getAxis()));
+    }
+
+    /** The middle of a box, without a margin round its face and without the skin that touches its surface. */
+    private static AABB core(AABB box, Direction.Axis through) {
+        double thickness = box.max(through) - box.min(through);
+        return box.deflate(through == Direction.Axis.X ? thickness / 4 : EDGE, through == Direction.Axis.Y ? thickness / 4 : EDGE,
+                through == Direction.Axis.Z ? thickness / 4 : EDGE);
+    }
+
+    /** Vanilla's own rule for one on the grid: a frame needs the block behind it, a painting every block behind it. */
+    private static boolean isSupported(Level level, HangingEntity entity, boolean isFrame) {
+        Direction back = entity.getDirection().getOpposite();
+        if (isFrame) {
+            return supports(level.getBlockState(entity.getPos().relative(back)));
+        }
+        AABB behind = entity.getBoundingBox().move(back.getStepX() * 0.5, back.getStepY() * 0.5, back.getStepZ() * 0.5).deflate(TOUCHING);
+        return BlockPos.betweenClosedStream(behind).allMatch(pos -> supports(level.getBlockState(pos)));
+    }
+
+    private static boolean supports(BlockState state) {
+        return state.isSolid() || DiodeBlock.isDiode(state);
     }
 
     static boolean fits(Level level, AABB box, Direction front, boolean isFrame, HangingEntity self) {

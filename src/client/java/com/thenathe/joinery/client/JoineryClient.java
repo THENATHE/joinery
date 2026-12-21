@@ -60,6 +60,8 @@ public final class JoineryClient implements ClientModInitializer {
         LevelRenderEvents.COLLECT_SUBMITS.register(PlacementGhost::submit);
         LevelRenderEvents.COLLECT_SUBMITS.register(MountGhost::submit);
         ClientTickEvents.END_CLIENT_TICK.register(MountGhost::tick);
+        LevelRenderEvents.COLLECT_SUBMITS.register(FrameOutlines::submit);
+        ClientTickEvents.END_CLIENT_TICK.register(FrameOutlines::tick);
     }
 
     /** True while clicks should place into shared spaces. */
@@ -84,8 +86,10 @@ public final class JoineryClient implements ClientModInitializer {
         while (SHAPE.consumeClick()) {
             ShapeFamily family = Shapes.familyOf(client.player.getMainHandItem().getItem());
             if (family != null && client.gui.screen() == null && !client.player.isSpectator()) {
-                client.gui.setScreen(new ShapeWheelScreen(family, client.player.getMainHandItem().getItem(),
+                client.gui.setScreen(ShapeWheelScreen.forShapes(family, client.player.getMainHandItem().getItem(),
                         KeyMappingHelper.getBoundKeyOf(SHAPE)));
+            } else if (family == null) {
+                PaintingSizeWheel.open(client, KeyMappingHelper.getBoundKeyOf(SHAPE));
             }
         }
     }

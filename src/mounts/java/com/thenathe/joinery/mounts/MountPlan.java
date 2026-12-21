@@ -2,15 +2,12 @@ package com.thenathe.joinery.mounts;
 
 import com.thenathe.joinery.config.ServerSettings;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.tags.PaintingVariantTags;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
@@ -62,7 +59,7 @@ public record MountPlan(BlockPos pos, Direction direction, Mount mount, AABB box
         boolean flat = front.getAxis().isVertical();
         // Flat paintings lie the right way up for whoever hangs them.
         Direction direction = flat ? player.getDirection().getOpposite() : front;
-        return painting(level, stack, centre, front, new MountPlan(pos, direction,
+        return painting(level, stack, PaintingSizes.wanted(player, stack), centre, front, new MountPlan(pos, direction,
                 new Mount(inBlock, flat ? Optional.of(front) : Optional.empty()), null, List.of()));
     }
 
@@ -75,24 +72,24 @@ public record MountPlan(BlockPos pos, Direction direction, Mount mount, AABB box
         return isSurface ? Math.round(value * SURFACE_GRID) / SURFACE_GRID : Math.round(value / step) * step;
     }
 
-    /** The largest painting that fits with its middle here, as vanilla hangs the largest that fits its spot. */
-    private static MountPlan painting(Level level, ItemStack stack, Vec3 centre, Direction front, MountPlan plan) {
+    /**
+     * The largest painting that fits with its middle here, as vanilla hangs the largest that fits its spot, or one of
+     * the size the player picked.
+     */
+    private static MountPlan painting(Level level, ItemStack stack, PaintingSize wanted, Vec3 centre, Direction front, MountPlan plan) {
         List<Holder<PaintingVariant>> choices = new ArrayList<>();
         Holder<PaintingVariant> chosen = stack.get(DataComponents.PAINTING_VARIANT);
         if (chosen != null) {
             choices.add(chosen);
         } else {
-            level.registryAccess().lookupOrThrow(Registries.PAINTING_VARIANT).getTagOrEmpty(PaintingVariantTags.PLACEABLE).forEach(choices::add);
+            choices.addAll(PaintingSize.placeable(level));
         }
-        record Size(int width, int height) {}
-        List<Size> sizes = choices.stream().map(variant -> new Size(variant.value().width(), variant.value().height())).distinct()
-                .sorted(Comparator.comparingInt((Size size) -> size.width * size.height).reversed()
-                        .thenComparing(Comparator.comparingInt(Size::width).reversed())).toList();
-        for (Size size : sizes) {
-            AABB box = sized(centre, plan.direction.getAxis(), size.width, size.height, front);
+        List<PaintingSize> sizes = choices.stream().map(PaintingSize::of).distinct()
+                .filter(size -> wanted == null || size.equals(wanted)).sorted(PaintingSize.LARGEST_FIRST).toList();
+        for (PaintingSize size : sizes) {
+            AABB box = sized(centre, plan.direction.getAxis(), size.width(), size.height(), front);
             if (Mounts.fits(level, box, front, false, null)) {
-                return new MountPlan(plan.pos, plan.direction, plan.mount, box, choices.stream()
-                        .filter(variant -> variant.value().width() == size.width && variant.value().height() == size.height).toList());
+                return new MountPlan(plan.pos, plan.direction, plan.mount, box, choices.stream().filter(size::matches).toList());
             }
         }
         return null;
