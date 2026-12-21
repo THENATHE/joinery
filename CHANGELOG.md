@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0+26.4
+
+- The ghost has a setting for each kind of thing in the hand: only with shared placing, or always, also for whole blocks.
+- "Place anywhere in the space": a click puts the block wherever the space has room.
+- Carpets go under top slabs, upside-down stairs, corner pieces, scaffolding and beds.
+- Vertical stairs are now called corner pieces. Worlds keep the ones already built.
+- Paintings: hold the shape key to choose the size, or Auto. Frames and paintings hang on more firmly.
+- Item frames can be made invisible with sneak + use while shared placing is on, which also outlines the invisible ones.
+- Jade names the piece you look at.
+- Copper counts the copper pieces in shared spaces around it when it ages.
+- Fixed: a fence put into a quarter of a space went to the middle when it had a neighbour to join, and a fifth post fitted.
+- Fixed: flowers could stand on slabs, steps and lanterns, or float where short grass had been.
+- Fixed: with ScalableLux, a lantern sharing a space with a larger block gave no light.
+
 ## 0.2.1+26.4
 
 - Fixed: worlds would not open or be created beside a mod or data pack whose recipe makes stairs, slabs or walls from a tag of items, such as Vanilla+ Features' woodcutting.

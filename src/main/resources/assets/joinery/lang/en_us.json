@@ -84,7 +84,7 @@
     "joinery.setting.ghost_blocks": "Other blocks",
     "joinery.setting.ghost_blocks.description": "Whole blocks and everything else that can't share a space. With shared placing: only while the key is held or switched on. Always: for every click.",
     "joinery.setting.ghost_mounts": "Frames and paintings",
-    "joinery.setting.ghost_mounts.description": "Item frames and paintings. With shared placing: only while the key is held or switched on. Always: also where an ordinary click would hang one.",
+    "joinery.setting.ghost_mounts.description": "Item frames and paintings. With shared placing: only while the key is held or switched on. Always: also where an ordinary click would hang a frame. A painting has no outline then, because the game picks its size.",
     "joinery.setting.auto_place": "Place anywhere in the space",
     "joinery.setting.auto_place.description": "With shared placing on, a click on a space puts the block wherever there is room in it. Off: the block goes to the quarter you aim at.",
     "joinery.setting.ghost_strength": "Ghost strength",

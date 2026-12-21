@@ -2,6 +2,7 @@ package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.shapes.ShapeBlock;
 import com.thenathe.joinery.shapes.Shapes;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
@@ -37,6 +38,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class Sharing {
     public static final TagKey<Block> ALWAYS = TagKey.create(Registries.BLOCK, Shapes.id("can_share"));
     public static final TagKey<Block> NEVER = TagKey.create(Registries.BLOCK, Shapes.id("cannot_share"));
+
+    /**
+     * ScalableLux and Starlight work out light themselves and only ask the block in the world how bright it is. With
+     * one of them the brightest piece of a space is made that block, so a lantern beside a slab still gives light.
+     */
+    static final boolean LIGHT_FROM_HOST_ONLY = FabricLoader.getInstance().isModLoaded("scalablelux")
+            || FabricLoader.getInstance().isModLoaded("starlight");
 
     private Sharing() {}
 

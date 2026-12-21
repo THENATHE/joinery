@@ -241,7 +241,8 @@ public final class JoineryQa implements FabricClientGameTest {
         context.getInput().holdKey(InputConstants.KEY_LALT);
         give("minecraft:lantern", 4);
         click(0.25, -59.5, 3.3);
-        check("lantern stands on the slab", cell() != null && hostIs(Blocks.OAK_SLAB) && cell().parts().getFirst().dy() == 8, describe());
+        check("lantern stands on the slab", has(Blocks.OAK_SLAB) && pieces().stream().anyMatch(piece ->
+                piece.state().is(Blocks.LANTERN) && piece.dy() == 8), describe());
         picture("lantern-on-slab");
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("jade")) {
             // Jade's box should name what is under the crosshair: the lantern, then the slab it stands on.

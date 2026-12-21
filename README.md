@@ -22,8 +22,11 @@ Without a key held or switched on, clicks place blocks as they always have.
 ## What it does
 
 - **Shared spaces.** Small decorative blocks take a quarter, half or whole of a space. Each piece is mined on its own
-  and gives back what was placed. A piece that loses what it stands on drops. Blocks that do something, such as levers
-  and chests, can't share yet.
+  and gives back what was placed. A piece that loses what it stands on drops. Fences in the quarters of a space are
+  posts, four at most. Plants only stand on the ground they grow on. Blocks that do something, such as levers and
+  chests, can't share yet.
+- **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
+  stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
   gets a vertical slab, and every stairs a step, corner piece (upright stairs) and vertical step. They take their looks from the
   block itself, so modded blocks and resource packs work without extra files.
@@ -40,7 +43,9 @@ Without a key held or switched on, clicks place blocks as they always have.
 ## Settings
 
 Open them from Mod Menu (optional) or with the settings key. Your own choices are the ghost, the snap distance for
-frames and paintings, wheel or strip, and what the B key covers. Operators can also turn shared spaces or off-grid
+frames and paintings, wheel or strip, and what the B key covers. The ghost has a choice for each kind of thing (small
+blocks, shapes, other blocks, frames and paintings): only with shared placing, or always. "Place anywhere in the
+space" puts a block wherever there is room in the space you click, without aiming at a quarter. Operators can also turn shared spaces or off-grid
 hanging off for the whole world and limit how many blocks fit in a space. That leaves everything already built as it is.
 
 The files are `config/joinery-client.json` and `config/joinery-server.json`.
@@ -49,6 +54,9 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 
 - Pistons don't move shared spaces.
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
+- A fence placed beside a space of corner posts afterwards reaches towards them until something next to it changes.
+- With ScalableLux or Starlight on the client only, and not on the server, a lantern that shares with a larger block may give no light.
+- The always-on ghost has no outline for paintings hung the ordinary way.
 - Not built: real snow in shared spaces, fences passing through slabs, Iris support.
 
 ## For other mods

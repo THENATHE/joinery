@@ -135,9 +135,8 @@ public final class CellChanges {
         return pieces.stream().max(Comparator
                 // A block that does something only goes on doing it as the block in the world.
                 .<Piece>comparingInt(piece -> Sharing.canShare(piece.state()) ? 0 : 1)
+                .thenComparingInt(piece -> Sharing.LIGHT_FROM_HOST_ONLY ? piece.state().getLightEmission() : 0)
                 .thenComparingInt(piece -> piece.dy() == 0 ? 1 : 0)
-                // Light engines from other mods only see the light of the block in the world.
-                .thenComparingInt(piece -> piece.dy() == 0 ? piece.state().getLightEmission() : 0)
                 .thenComparingDouble(piece -> volume(piece.collision()))
                 // Equal pieces keep their order, so the host doesn't change back and forth.
                 .thenComparingInt(piece -> -pieces.indexOf(piece))).orElseThrow();

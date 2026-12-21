@@ -5,6 +5,9 @@ import com.thenathe.joinery.mounts.MountNetworking;
 import com.thenathe.joinery.mounts.MountPlan;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.Direction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -19,6 +22,8 @@ import net.minecraft.world.phys.shapes.Shapes;
 /** Outlines where a frame or painting would hang off the grid, and hangs it there. */
 public final class MountGhost {
     private static final float LINE_WIDTH = 2.5f;
+    private static final double FRAME_WIDTH = 12 / 16.0;
+    private static final double FRAME_DEPTH = 1 / 16.0;
     /** Looking for the largest painting that fits is too much work for every frame, so it is done once a tick. */
     private static AABB outline;
 
@@ -51,7 +56,27 @@ public final class MountGhost {
                 outline = plan.box();
                 return;
             }
+            ItemStack stack = client.player.getItemInHand(hand);
+            boolean frame = stack.is(Items.ITEM_FRAME) || stack.is(Items.GLOW_ITEM_FRAME);
+            if (frame && ClientConfig.get().ghostMounts == GhostWhen.ALWAYS && !JoineryClient.isSharing()
+                    && hit.getType() == HitResult.Type.BLOCK) {
+                outline = ordinaryFrame(hit);
+                return;
+            }
         }
+    }
+
+    /**
+     * Where an ordinary click hangs a frame: in the middle of the face that was clicked. A painting has no such
+     * outline, because the game picks its size at random when it is hung.
+     */
+    private static AABB ordinaryFrame(BlockHitResult hit) {
+        Direction face = hit.getDirection();
+        Vec3 middle = Vec3.atCenterOf(hit.getBlockPos()).add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.5 + FRAME_DEPTH / 2));
+        double x = face.getAxis() == Direction.Axis.X ? FRAME_DEPTH / 2 : FRAME_WIDTH / 2;
+        double y = face.getAxis() == Direction.Axis.Y ? FRAME_DEPTH / 2 : FRAME_WIDTH / 2;
+        double z = face.getAxis() == Direction.Axis.Z ? FRAME_DEPTH / 2 : FRAME_WIDTH / 2;
+        return new AABB(middle.x - x, middle.y - y, middle.z - z, middle.x + x, middle.y + y, middle.z + z);
     }
 
     static void submit(LevelSubmitContext context) {

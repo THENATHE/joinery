@@ -76,10 +76,15 @@ abstract class BlockStateBaseMixin {
         }
     }
 
-    /** And the fences beside the space don't reach for the post. */
+    /** And the fences beside the space don't reach for the post. A raised block isn't dropped for what is under the space. */
     @ModifyReturnValue(method = "updateShape", at = @At("RETURN"))
     private BlockState joinery$noArmTowardsPost(BlockState updated, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
             Direction direction, BlockPos neighbourPos, BlockState neighbourState, RandomSource random) {
+        if (updated.isAir() && !asState().isAir()) {
+            // A lantern on a slab in the same space stands on that slab, whatever is under the space.
+            Cell cell = CellLevel.find(level, pos);
+            return cell != null && cell.host(asState()).dy() != 0 ? asState() : updated;
+        }
         if (updated.getBlock() instanceof CrossCollisionBlock && direction.getAxis().isHorizontal()
                 && joinery$isPost(level, neighbourPos, neighbourState)) {
             return updated.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(direction), false);
