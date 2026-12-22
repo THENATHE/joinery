@@ -30,6 +30,11 @@ Without a key held or switched on, clicks place blocks as they always have.
   stand on the ground they grow on. Candles and flower pots work as usual when you click them. Things stand on and
   hang from a shared space as they would from its pieces. An explosion that takes one block of a space takes them all.
   Blocks that hold or do something, such as chests or string, can't share yet.
+- **Shared walls and ceilings.** A wall is split in quarters like the floor. Click a quarter of a side face, or of a
+  vertical slab in the space, and torches, buttons, levers, end rods and the like hang there, several to a wall and
+  beside whatever else is in the space. The same goes for ceilings, with hanging lanterns. A ladder takes a whole wall
+  and shares the rest of the space. Blocks that only stand, such as pots and candles, go on the floor as before. Each
+  piece drops when what it hangs on goes.
 - **Redstone.** Levers and buttons share a space and go on working, on the floor, a wall or the ceiling: click the
   one you look at. Redstone dust shares a space too, on a slab or under and around other pieces, and stays ordinary
   dust to the game and to mods that speed redstone up. Dust on a slab runs down the step to dust beside it. A lever
@@ -49,6 +54,17 @@ Without a key held or switched on, clicks place blocks as they always have.
   beside them; small comparators compare, subtract and read a container or an item frame behind them. A repeater or
   comparator that is waiting when the world is closed goes on from there. Water washes small redstone
   away. One setting switches between small and full size.
+- **Redstone on walls.** With shared placing on, click a wall or ceiling to lay dust there, small or full size, or a small
+  repeater or comparator, which points the way you look along the wall. Wall dust joins dust on the same wall, around
+  corners to the next one, down to the floor and over the top of the block, also where the game's own dust lies there,
+  and powers the block it lies on and what it runs into. It needs a whole, sturdy face, as dust does on the floor. A
+  world rule, "Redstone on walls", is on by default; it needs "Redstone in shared spaces" as well.
+- **Redstone over edges.** A second world rule, "Redstone runs over edges", is off by default because it joins lines
+  that are already built. With it on, small lines also run up and down whole blocks as full-size dust does. Dust is
+  drawn without a break up towers of slabs and other steps the game leaves bare, and a small line runs over to the
+  middle where it meets full-size dust. It also allows small observers. One takes an eighth of a space, watches the
+  eighth in front of it, be that a block or a single piece, and gives its pulse out of its back to small lines,
+  full-size dust or whatever is there.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -78,8 +94,9 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 ## Known gaps
 
 - Redstone: pressure plates and full-size repeaters and comparators can't share a space; the small repeater and
-  comparator are there for that. A space takes full-size dust or small redstone, not both. A redstone torch beside
-  dust or small redstone doesn't sparkle.
+  comparator are there for that, on walls too. The floor of a space takes full-size dust or small redstone, not both.
+- Signs can't share a space, because they keep their text in a part of the block that only one block in a space can have.
+- Slab towers only carry redstone upwards, as in the game. Drawing them joined doesn't change that.
 - /clone, structure blocks and mods that copy blocks only copy one block of a shared space. The other pieces stay behind.
 - A fence in a quarter beside full-size dust can still be jumped over: the game only looks at the dust there.
 - Two walls in quarters and nothing else are both ends of a row, so they look like two posts side by side. A wall in a
