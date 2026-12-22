@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0+26.4
+
+- Small redstone: with shared placing on, dust, repeaters and comparators go into a quarter of a space at half size and work there, on Joinery's own wiring.
+- Small dust joins small dust half a block away, reaches 15 blocks, and meets normal redstone and full blocks at the edges of its space.
+- Small repeaters have the four delays and locking; small comparators compare, subtract, take side inputs and read containers.
+- A setting, "Redstone with shared placing": Small or Full size.
+- With Alternate Current, a lever now powers full-size dust in its own space.
+
 ## 0.4.0+26.4
 
 - Levers and buttons work as pieces of a shared space.
