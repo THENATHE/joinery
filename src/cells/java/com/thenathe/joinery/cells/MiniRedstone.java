@@ -97,6 +97,14 @@ public final class MiniRedstone {
     /** Pieces were added to or taken from a space, or a lever in it was switched. */
     static void spaceChanged(ServerLevel level, BlockPos pos) {
         touched(level, pos);
+        // A line may climb to this space from one beside it that lies a block lower, or drop to it from one higher.
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (BlockPos diagonal : List.of(pos.relative(side).above(), pos.relative(side).below())) {
+                if (level.isLoaded(diagonal) && Mini.isPort(level.getBlockState(diagonal))) {
+                    touched(level, diagonal);
+                }
+            }
+        }
         // What the space gives its surroundings may be different now, also through a block it powered.
         level.updateNeighborsAt(pos, Mini.port());
         for (Direction side : Direction.values()) {
@@ -163,10 +171,10 @@ public final class MiniRedstone {
             public List<Spot> neighbours(Spot line) {
                 List<Spot> joined = new ArrayList<>(4);
                 for (Direction side : Direction.Plane.HORIZONTAL) {
-                    Spot next = line.step(side);
-                    Piece piece = MiniLinks.at(view, next);
-                    if (piece != null && Mini.isWire(piece)) {
-                        joined.add(next);
+                    for (Spot next : MiniLinks.beside(view, line, side)) {
+                        if (Mini.isWire(MiniLinks.at(view, next))) {
+                            joined.add(next);
+                        }
                     }
                 }
                 return joined;
@@ -218,10 +226,10 @@ public final class MiniRedstone {
 
         for (Spot line : changes.keySet()) {
             for (Direction side : Direction.Plane.HORIZONTAL) {
-                Spot next = line.step(side);
-                Piece piece = MiniLinks.at(view, next);
-                if (piece != null && Mini.isDiode(piece)) {
-                    check(level, next);
+                for (Spot next : MiniLinks.beside(view, line, side)) {
+                    if (Mini.isDiode(MiniLinks.at(view, next))) {
+                        check(level, next);
+                    }
                 }
             }
         }
@@ -302,6 +310,8 @@ public final class MiniRedstone {
     private static void outputChanged(ServerLevel level, Spot spot, Piece diode) {
         touched(level, spot.pos());
         Direction front = Mini.output(diode);
+        // What it faces may stand a little higher or lower, in the space above or below the next one.
+        MiniLinks.beside(MiniLinks.View.of(level), spot, front).forEach(faced -> touched(level, faced.pos()));
         for (Direction side : Direction.Plane.HORIZONTAL) {
             if (!Mini.onFace(diode, side)) {
                 continue;

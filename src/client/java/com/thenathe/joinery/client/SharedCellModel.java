@@ -10,6 +10,7 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import java.util.List;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.cells.SharePlan;
+import com.thenathe.joinery.cells.Spot;
 import com.thenathe.joinery.cells.PieceDrawing;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
@@ -115,21 +116,29 @@ final class SharedCellModel extends WrapperBlockStateModel {
      */
     private static void emitSmall(Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
         BlockState look = piece.state();
-        if (Mini.isWire(piece)) {
-            look = MiniLinks.drawn(new MiniLinks.View() {
-                @Override
-                public Cell cell(BlockPos at) {
-                    return ClientCells.get(at);
-                }
+        MiniLinks.View view = new MiniLinks.View() {
+            @Override
+            public Cell cell(BlockPos at) {
+                return ClientCells.get(at);
+            }
 
-                @Override
-                public BlockState block(BlockPos at) {
-                    return level.getBlockState(at);
-                }
-            }, pos, piece);
+            @Override
+            public BlockState block(BlockPos at) {
+                return level.getBlockState(at);
+            }
+        };
+        if (Mini.isWire(piece)) {
+            look = MiniLinks.drawn(view, pos, piece);
         }
         emit(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(look), piece.withState(look), shift, emitter, level,
                 pos, random);
+        if (Mini.isWire(piece)) {
+            BlockState dust = look;
+            // Where the line joins something that stands higher, it runs up the step between them.
+            MiniLinks.climbs(view, Spot.of(pos, piece)).forEach((side, rise) -> Risers.emit(dust, side,
+                    (float) (piece.dx() / 16.0 - shift.x), (float) (piece.dy() / 16.0 - shift.y), (float) (piece.dz() / 16.0 - shift.z),
+                    0.5f, rise / 16f, emitter, level, pos, random));
+        }
     }
 
     private static void emit(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,

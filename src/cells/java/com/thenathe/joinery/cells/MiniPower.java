@@ -1,5 +1,6 @@
 package com.thenathe.joinery.cells;
 
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -20,13 +21,15 @@ final class MiniPower {
         MiniLinks.View view = MiniLinks.View.of(level);
         int power = fromSwitches(level, line);
         for (Direction side : Direction.Plane.HORIZONTAL) {
-            Spot next = line.step(side);
-            Piece piece = MiniLinks.at(view, next);
-            if (piece != null && Mini.isDiode(piece) && Mini.output(piece) == side.getOpposite()) {
-                power = Math.max(power, Mini.outputPower(piece));
+            for (Spot next : MiniLinks.beside(view, line, side)) {
+                Piece piece = MiniLinks.at(view, next);
+                if (Mini.isDiode(piece) && Mini.output(piece) == side.getOpposite()) {
+                    power = Math.max(power, Mini.outputPower(piece));
+                }
             }
-            if (!next.pos().equals(pos)) {
-                power = Math.max(power, fromBlock(level, next.pos(), side));
+            BlockPos beside = line.step(side).pos();
+            if (!beside.equals(pos)) {
+                power = Math.max(power, fromBlock(level, beside, side));
             }
         }
         power = Math.max(power, fromBlock(level, pos.above(), Direction.UP));
@@ -97,9 +100,11 @@ final class MiniPower {
     /** The signal behind a repeater or comparator. */
     static int intoRear(ServerLevel level, Spot spot, Piece diode) {
         Direction back = diode.state().getValue(BlockStateProperties.HORIZONTAL_FACING);
+        MiniLinks.View view = MiniLinks.View.of(level);
+        List<Spot> joined = MiniLinks.beside(view, spot, back);
         Spot behind = spot.step(back);
-        Piece piece = MiniLinks.at(MiniLinks.View.of(level), behind);
-        if (piece != null) {
+        if (!joined.isEmpty()) {
+            Piece piece = MiniLinks.at(view, joined.getFirst());
             if (Mini.isWire(piece)) {
                 return Mini.power(piece);
             }
@@ -148,8 +153,9 @@ final class MiniPower {
         int power = 0;
         for (Direction side : new Direction[] {back.getClockWise(), back.getCounterClockWise()}) {
             Spot beside = spot.step(side);
-            Piece piece = MiniLinks.at(view, beside);
-            if (piece != null) {
+            List<Spot> joined = MiniLinks.beside(view, spot, side);
+            if (!joined.isEmpty()) {
+                Piece piece = MiniLinks.at(view, joined.getFirst());
                 if (Mini.isWire(piece)) {
                     power = Math.max(power, diodesOnly ? 0 : Mini.power(piece));
                 } else if (Mini.output(piece) == side.getOpposite()) {

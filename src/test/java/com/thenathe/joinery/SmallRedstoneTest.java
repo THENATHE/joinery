@@ -240,6 +240,52 @@ class SmallRedstoneTest {
         assertEquals(0, MiniLinks.emitted(other, BlockPos.ZERO, Direction.SOUTH, true));
     }
 
+    /** Spaces that hold nothing but the given small pieces, in a world that is otherwise empty. */
+    private static MiniLinks.View spaces(Map<BlockPos, List<Piece>> pieces) {
+        return new MiniLinks.View() {
+            @Override
+            public Cell cell(BlockPos pos) {
+                return pieces.containsKey(pos) ? new Cell(0, 0, 0, pieces.get(pos)) : null;
+            }
+
+            @Override
+            public BlockState block(BlockPos pos) {
+                return Blocks.AIR.defaultBlockState();
+            }
+        };
+    }
+
+    @Test
+    void aLineClimbsHalfABlockAndNoMore() {
+        BlockState dust = Blocks.REDSTONE_WIRE.defaultBlockState();
+        BlockPos pos = new BlockPos(0, 64, 0);
+        Piece onFloor = new Piece(dust, -4, 0, -4);
+        Piece onSlab = new Piece(dust, 4, 8, -4);
+        Piece onTopSlab = new Piece(dust, 4, 16, 4);
+        // The floor of the space above the next one is half a block higher than the slab.
+        Piece onBlockBeside = new Piece(dust, -4, 0, -4);
+        MiniLinks.View view = spaces(Map.of(pos, List.of(onFloor, onSlab, onTopSlab), pos.east().above(), List.of(onBlockBeside)));
+
+        Spot floor = Spot.of(pos, onFloor);
+        Spot slab = Spot.of(pos, onSlab);
+        Spot high = Spot.of(pos.east().above(), onBlockBeside);
+        assertEquals(List.of(slab), MiniLinks.beside(view, floor, Direction.EAST));
+        assertEquals(List.of(floor), MiniLinks.beside(view, slab, Direction.WEST));
+        assertEquals(List.of(high), MiniLinks.beside(view, slab, Direction.EAST));
+        assertEquals(List.of(slab), MiniLinks.beside(view, high, Direction.WEST));
+        assertEquals(8, high.heightAbove(slab));
+        // From the floor to the top of a whole block is too far.
+        assertTrue(MiniLinks.beside(view, floor, Direction.SOUTH).isEmpty());
+        assertEquals(List.of(Spot.of(pos, onTopSlab)), MiniLinks.beside(view, slab, Direction.SOUTH));
+
+        assertEquals(EnumSet.of(Direction.EAST), MiniLinks.links(view, floor));
+        assertEquals(EnumSet.of(Direction.WEST, Direction.EAST, Direction.SOUTH), MiniLinks.links(view, slab));
+        // The lower piece draws the riser, as high as the step.
+        assertEquals(Map.of(Direction.EAST, 8), MiniLinks.climbs(view, floor));
+        assertEquals(Map.of(Direction.EAST, 8, Direction.SOUTH, 8), MiniLinks.climbs(view, slab));
+        assertTrue(MiniLinks.climbs(view, high).isEmpty());
+    }
+
     @Test
     void smallPiecesKeepToTheirQuarterAndSurviveSaving() {
         BlockState dust = Blocks.REDSTONE_WIRE.defaultBlockState();

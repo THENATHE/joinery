@@ -1,6 +1,11 @@
 package com.thenathe.joinery.cells;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,6 +23,9 @@ import net.minecraft.world.level.block.state.properties.RedstoneSide;
  * neighbours, the client for drawing the lines, so both always agree.
  */
 public final class MiniLinks {
+    /** The most a small piece climbs or drops to join the one in the next quarter: half a block. */
+    public static final int STEP = 8;
+
     private MiniLinks() {}
 
     /** The blocks and cells of a level, or of the part of one that is being drawn. */
@@ -60,6 +68,48 @@ public final class MiniLinks {
     }
 
     /**
+     * The quarter-size pieces a spot is joined to on one side: those in the next quarter at its own height, or at
+     * most half a block higher or lower, the nearest in height first. The next quarter may lie in the space beside
+     * this one, and a piece that stands higher or lower in the space above or below that.
+     */
+    public static List<Spot> beside(View view, Spot spot, Direction side) {
+        Spot level = spot.step(side);
+        List<Spot> joined = new ArrayList<>(1);
+        for (int up = -1; up <= 1; up++) {
+            BlockPos pos = up == 0 ? level.pos() : level.pos().above(up);
+            Cell cell = view.cell(pos);
+            if (cell == null) {
+                continue;
+            }
+            for (Piece piece : smallPieces(view, pos, cell)) {
+                Spot found = Spot.of(pos, piece);
+                if (piece.dx() == level.dx() && piece.dz() == level.dz() && Math.abs(found.heightAbove(spot)) <= STEP) {
+                    joined.add(found);
+                }
+            }
+        }
+        if (joined.size() > 1) {
+            joined.sort(Comparator.comparingInt(found -> Math.abs(found.heightAbove(spot))));
+        }
+        return joined;
+    }
+
+    private static List<Piece> smallPieces(View view, BlockPos pos, Cell cell) {
+        List<Piece> small = new ArrayList<>(4);
+        for (Piece piece : cell.parts()) {
+            if (Mini.is(piece)) {
+                small.add(piece);
+            }
+        }
+        // A piece that is being mined is the block in the world for that long.
+        Piece host = cell.host(view.block(pos));
+        if (Mini.is(host)) {
+            small.add(host);
+        }
+        return small;
+    }
+
+    /**
      * The sides a line is joined on: to another small line, to a small repeater or comparator that faces along it,
      * or, at the edge of its space, to whatever full-size dust would join there.
      */
@@ -67,9 +117,11 @@ public final class MiniLinks {
         Set<Direction> links = EnumSet.noneOf(Direction.class);
         for (Direction side : Direction.Plane.HORIZONTAL) {
             Spot next = spot.step(side);
-            Piece piece = at(view, next);
-            if (piece != null) {
-                if (!Mini.isRepeater(piece) || Mini.output(piece).getAxis() == side.getAxis()) {
+            List<Spot> joined = beside(view, spot, side);
+            if (!joined.isEmpty()) {
+                // A repeater only takes a line that runs along it.
+                if (joined.stream().map(found -> at(view, found))
+                        .anyMatch(piece -> !Mini.isRepeater(piece) || Mini.output(piece).getAxis() == side.getAxis())) {
                     links.add(side);
                 }
             } else if (!next.pos().equals(spot.pos())) {
@@ -88,6 +140,23 @@ public final class MiniLinks {
      */
     public static boolean pointsAt(Set<Direction> links, Direction side) {
         return links.contains(side) || links.isEmpty() || links.size() == 1 && links.contains(side.getOpposite());
+    }
+
+    /**
+     * How far a line has to climb on each side to reach what it joins there, in sixteenths. The lower of two pieces
+     * draws the riser between them, so only sides with something higher are named.
+     */
+    public static Map<Direction, Integer> climbs(View view, Spot spot) {
+        Map<Direction, Integer> climbs = new EnumMap<>(Direction.class);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (Spot joined : beside(view, spot, side)) {
+                int rise = joined.heightAbove(spot);
+                if (rise > 0) {
+                    climbs.merge(side, rise, Math::max);
+                }
+            }
+        }
+        return climbs;
     }
 
     /** The line's block state with its arms set as it is drawn. */
