@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellNetworking;
+import com.thenathe.joinery.cells.Faces;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
@@ -141,13 +142,17 @@ public final class PlacementGhost {
         Vec3 camera = context.levelState().cameraRenderState.pos;
         PoseStack pose = context.poseStack();
         pose.pushPose();
-        pose.translate(pos.getX() - camera.x + piece.dx() / 16.0, pos.getY() - camera.y + piece.dy() / 16.0,
-                pos.getZ() - camera.z + piece.dz() / 16.0);
+        pose.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
+        if (Mini.is(piece)) {
+            SurfaceLook.turn(pose, piece.heldFrom());
+        }
+        Piece lying = Mini.is(piece) ? Faces.toFloor(piece) : piece;
+        pose.translate(lying.dx() / 16.0, lying.dy() / 16.0, lying.dz() / 16.0);
         // A hair larger, so a ghost against another block's face doesn't flicker.
         pose.translate(0.5, 0.5, 0.5);
         pose.scale(1.002f, 1.002f, 1.002f);
         pose.translate(-0.5, -0.5, -0.5);
-        if (Mini.is(piece)) {
+        if (Mini.is(lying)) {
             // Half size, standing on the middle of its own floor.
             pose.translate(0.5, 0, 0.5);
             pose.scale(0.5f, 0.5f, 0.5f);

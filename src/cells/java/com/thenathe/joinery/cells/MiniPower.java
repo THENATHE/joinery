@@ -19,28 +19,32 @@ import net.minecraft.world.phys.AABB;
  * the levers, buttons and torches in it, and small repeaters and comparators facing it.
  */
 final class MiniPower {
+    /** How far from a line on a wall a lever or button may be to power it, in blocks. */
+    private static final double NEAR = 3.0 / 16;
+
     private MiniPower() {}
 
     /** Power, zero to fifteen, a line gets from outside its network, apart from full-size dust. */
     static int intoLine(ServerLevel level, Spot line) {
         BlockPos pos = line.pos();
         MiniLinks.View view = MiniLinks.View.of(level);
-        int power = fromSwitches(level, line);
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            for (Spot next : MiniLinks.beside(view, line, side)) {
-                Piece piece = MiniLinks.at(view, next);
-                if (Mini.isDiode(piece) && Mini.output(piece) == side.getOpposite()) {
+        int power = Math.max(fromSwitches(level, line), MiniObservers.intoLine(level, line));
+        for (Direction side : line.sides()) {
+            for (Joint joint : MiniLinks.joints(view, line, side)) {
+                Piece piece = MiniLinks.at(view, joint.spot());
+                if (Mini.isDiode(piece) && Mini.output(piece) == joint.at()) {
                     power = Math.max(power, Mini.outputPower(piece));
                 }
             }
-            BlockPos beside = line.step(side).pos();
-            if (!beside.equals(pos)) {
-                power = Math.max(power, fromBlock(level, beside, side));
+            if (line.isAtBorder(side)) {
+                power = Math.max(power, fromBlock(level, pos.relative(side), side));
             }
         }
-        power = Math.max(power, fromBlock(level, pos.above(), Direction.UP));
-        if (line.dy() == 0) {
-            power = Math.max(power, fromBlock(level, pos.below(), Direction.DOWN));
+        if (line.on() == Direction.DOWN) {
+            power = Math.max(power, fromBlock(level, pos.above(), Direction.UP));
+        }
+        if (line.liesOnNeighbour()) {
+            power = Math.max(power, fromBlock(level, pos.relative(line.on()), line.on()));
         }
         return power;
     }
@@ -70,23 +74,29 @@ final class MiniPower {
     }
 
     /**
-     * Power a line gets from full-size dust beside its space, which passes on one less than it has. With
+     * Power a line gets from the game's own dust beside its space or over an edge, which passes on one less than it has. With
      * {@code standingAlone} the dust only counts for what it would have without any small line.
      */
     static int fromDust(ServerLevel level, Spot line, boolean standingAlone, Map<BlockPos, Integer> known) {
+        MiniLinks.View view = MiniLinks.View.of(level);
         int power = 0;
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            BlockPos beside = line.step(side).pos();
-            if (beside.equals(line.pos()) || !level.isLoaded(beside)) {
-                continue;
+        for (Direction side : line.sides()) {
+            List<BlockPos> joined = new ArrayList<>(MiniLinks.dustOverTheEdge(view, line, side).stream().map(Spot::pos).toList());
+            if (line.on() == Direction.DOWN && line.isAtBorder(side)) {
+                joined.add(line.pos().relative(side));
             }
-            BlockState state = level.getBlockState(beside);
-            if (!(state.getBlock() instanceof RedstoneWireBlock) || state.getValue(RedstoneWireBlock.POWER) == 0) {
-                continue;
+            for (BlockPos beside : joined) {
+                if (!level.isLoaded(beside)) {
+                    continue;
+                }
+                BlockState state = level.getBlockState(beside);
+                if (!(state.getBlock() instanceof RedstoneWireBlock) || state.getValue(RedstoneWireBlock.POWER) == 0) {
+                    continue;
+                }
+                int dust = standingAlone ? known.computeIfAbsent(beside, pos -> dustWithoutLines(level, pos))
+                        : state.getValue(RedstoneWireBlock.POWER);
+                power = Math.max(power, dust - 1);
             }
-            int dust = standingAlone ? known.computeIfAbsent(beside, pos -> dustWithoutLines(level, pos))
-                    : state.getValue(RedstoneWireBlock.POWER);
-            power = Math.max(power, dust - 1);
         }
         return power;
     }
@@ -172,7 +182,7 @@ final class MiniPower {
 
     /**
      * Fifteen when a lever or button of the same space is on and stands in the line's quarter or one beside it, or
-     * when a redstone torch anywhere in the space is lit.
+     * when a redstone torch anywhere in the space is lit. Off the floor that quarter is whatever touches the line.
      */
     private static int fromSwitches(ServerLevel level, Spot spot) {
         if (SharedTorches.powers(level, spot.pos())) {
@@ -180,13 +190,21 @@ final class MiniPower {
         }
         Cell cell = CellLevel.of(level).get(spot.pos());
         for (Piece piece : cell.pieces(level.getBlockState(spot.pos()))) {
-            boolean on = Sharing.worksAsPiece(piece.state()) && piece.state().getValue(BlockStateProperties.POWERED);
-            boolean opposite = piece.dx() == -spot.dx() && piece.dz() == -spot.dz();
-            if (on && !opposite) {
+            if (!Sharing.worksAsPiece(piece.state()) || !piece.state().getValue(BlockStateProperties.POWERED)) {
+                continue;
+            }
+            boolean near = spot.on() == Direction.DOWN ? spot.isWhole() || piece.dx() != -spot.dx() || piece.dz() != -spot.dz()
+                    : touches(cell, spot, piece);
+            if (near) {
                 return 15;
             }
         }
         return 0;
+    }
+
+    private static boolean touches(Cell cell, Spot spot, Piece piece) {
+        return cell.parts().stream().filter(part -> Mini.is(part) && spot.holds(part)).anyMatch(line ->
+                line.outline().bounds().inflate(NEAR).intersects(piece.outline().bounds()));
     }
 
     /** The signal behind a repeater or comparator. A lit torch in its space counts as that, whichever way it faces. */
@@ -194,16 +212,19 @@ final class MiniPower {
         if (SharedTorches.powers(level, spot.pos())) {
             return 15;
         }
-        Direction back = diode.state().getValue(BlockStateProperties.HORIZONTAL_FACING);
+        Direction back = Mini.output(diode).getOpposite();
+        if (MiniObservers.power(level, spot, Mini.output(diode)) > 0) {
+            return 15;
+        }
         MiniLinks.View view = MiniLinks.View.of(level);
-        List<Spot> joined = MiniLinks.beside(view, spot, back);
+        List<Joint> joints = MiniLinks.joints(view, spot, back);
         Spot behind = spot.step(back);
-        if (!joined.isEmpty()) {
-            Piece piece = MiniLinks.at(view, joined.getFirst());
+        if (!joints.isEmpty()) {
+            Piece piece = MiniLinks.at(view, joints.getFirst().spot());
             if (Mini.isWire(piece)) {
                 return Mini.power(piece);
             }
-            return Mini.output(piece) == back.getOpposite() ? Mini.outputPower(piece) : 0;
+            return Mini.output(piece) == joints.getFirst().at() ? Mini.outputPower(piece) : 0;
         }
         BlockPos pos = behind.pos();
         if (pos.equals(spot.pos())) {
@@ -217,7 +238,7 @@ final class MiniPower {
             return CellSignals.ofParts(level, pos, back, false);
         }
         int signal = level.getSignal(pos, back);
-        if (state.getBlock() instanceof RedstoneWireBlock) {
+        if (state.getBlock() instanceof RedstoneWireBlock && spot.on() == Direction.DOWN) {
             signal = Math.max(signal, state.getValue(RedstoneWireBlock.POWER));
         }
         return Mini.isComparator(diode) ? measured(level, pos, state, back, signal) : signal;
@@ -249,17 +270,23 @@ final class MiniPower {
      * comparator also takes dust and whatever else gives a signal there.
      */
     static int intoSide(ServerLevel level, Spot spot, Piece diode, boolean diodesOnly) {
-        Direction back = diode.state().getValue(BlockStateProperties.HORIZONTAL_FACING);
+        Direction output = Mini.output(diode);
         MiniLinks.View view = MiniLinks.View.of(level);
         int power = 0;
-        for (Direction side : new Direction[] {back.getClockWise(), back.getCounterClockWise()}) {
+        for (Direction side : spot.sides()) {
+            if (side.getAxis() == output.getAxis()) {
+                continue;
+            }
+            if (!diodesOnly) {
+                power = Math.max(power, MiniObservers.power(level, spot, side.getOpposite()));
+            }
             Spot beside = spot.step(side);
-            List<Spot> joined = MiniLinks.beside(view, spot, side);
-            if (!joined.isEmpty()) {
-                Piece piece = MiniLinks.at(view, joined.getFirst());
+            List<Joint> joints = MiniLinks.joints(view, spot, side);
+            if (!joints.isEmpty()) {
+                Piece piece = MiniLinks.at(view, joints.getFirst().spot());
                 if (Mini.isWire(piece)) {
                     power = Math.max(power, diodesOnly ? 0 : Mini.power(piece));
-                } else if (Mini.output(piece) == side.getOpposite()) {
+                } else if (Mini.output(piece) == joints.getFirst().at()) {
                     power = Math.max(power, Mini.outputPower(piece));
                 }
             } else if (!beside.pos().equals(spot.pos()) && level.isLoaded(beside.pos())

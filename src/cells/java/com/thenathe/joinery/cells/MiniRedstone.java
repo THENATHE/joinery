@@ -1,6 +1,7 @@
 package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.cells.MiniDiodes.RepeaterStep;
+import com.thenathe.joinery.config.ServerSettings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ComparatorMode;
@@ -62,6 +64,7 @@ public final class MiniRedstone {
     static void register() {
         Mini.register();
         ServerTickEvents.END_LEVEL_TICK.register(MiniRedstone::tick);
+        ServerSettings.whenFlowChanges(MiniRedstone::joinAnew);
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
             State state = state(level);
             // The waits that were going on when the chunk was put away go on. One that is overdue ends on the next tick.
@@ -117,7 +120,7 @@ public final class MiniRedstone {
         CellStorage.saveWaits(chunk, waits);
     }
 
-    private static void startWait(ServerLevel level, Spot spot, int ticks) {
+    static void startWait(ServerLevel level, Spot spot, int ticks) {
         State state = state(level);
         if (state.ticks.schedule(spot, level.getGameTime() + ticks)) {
             state.unsavedWaits.add(ChunkPos.containing(spot.pos()));
@@ -189,12 +192,11 @@ public final class MiniRedstone {
      */
     static void spaceChanged(ServerLevel level, BlockPos pos, boolean piecesChanged) {
         touched(level, pos);
-        // A line may climb to this space from one beside it that lies a block lower, or drop to it from one higher.
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            for (BlockPos diagonal : List.of(pos.relative(side).above(), pos.relative(side).below())) {
-                if (level.isLoaded(diagonal) && Mini.isPort(level.getBlockState(diagonal))) {
-                    touched(level, diagonal);
-                }
+        // A line may climb to this space from one beside it that lies a block lower, or come around the edge of a block.
+        List<BlockPos> overTheEdges = overTheEdges(pos);
+        for (BlockPos diagonal : overTheEdges) {
+            if (level.isLoaded(diagonal) && Mini.isPort(level.getBlockState(diagonal))) {
+                touched(level, diagonal);
             }
         }
         tellAround(level, pos);
@@ -203,11 +205,39 @@ public final class MiniRedstone {
         }
         // A line in the next space points another way once what it joined has come or gone. Its strength is the
         // same, but it may power something else now, so what lies around that space is told as well.
+        List<BlockPos> joined = new ArrayList<>(overTheEdges);
+        for (Direction side : Direction.values()) {
+            joined.add(pos.relative(side));
+        }
+        for (BlockPos beside : joined) {
+            if (level.isLoaded(beside) && Mini.isPort(level.getBlockState(beside))) {
+                tellAround(level, beside);
+            }
+        }
+        turnDust(level, pos);
+    }
+
+    /** The twelve spaces that only share an edge with this one. */
+    private static List<BlockPos> overTheEdges(BlockPos pos) {
+        List<BlockPos> spaces = new ArrayList<>(12);
+        for (Direction one : Direction.values()) {
+            for (Direction other : Direction.values()) {
+                if (one.getAxis().ordinal() < other.getAxis().ordinal()) {
+                    spaces.add(pos.relative(one).relative(other));
+                }
+            }
+        }
+        return spaces;
+    }
+
+    /** Lets the game's own dust over the edges of a space turn towards the lines in it, or away from those that went. */
+    private static void turnDust(ServerLevel level, BlockPos pos) {
         for (Direction side : Direction.Plane.HORIZONTAL) {
-            BlockPos beside = pos.relative(side);
-            for (BlockPos joined : List.of(beside, beside.above(), beside.below())) {
-                if (level.isLoaded(joined) && Mini.isPort(level.getBlockState(joined))) {
-                    tellAround(level, joined);
+            for (BlockPos dust : List.of(pos.relative(side).above(), pos.relative(side).below())) {
+                if (level.isLoaded(dust) && Sharing.mustBeHost(level.getBlockState(dust))) {
+                    BlockPos over = dust.relative(side.getOpposite());
+                    level.neighborShapeChanged(side.getOpposite(), dust, over, level.getBlockState(over), Block.UPDATE_ALL, 512);
+                    level.neighborChanged(dust, Mini.port(), null);
                 }
             }
         }
@@ -226,7 +256,7 @@ public final class MiniRedstone {
 
     /** A chest or the like changed what a comparator reads from it. */
     public static void containerChanged(ServerLevel level, BlockPos pos) {
-        for (Direction side : Direction.Plane.HORIZONTAL) {
+        for (Direction side : Direction.values()) {
             BlockPos beside = pos.relative(side);
             if (!level.hasChunkAt(beside)) {
                 continue;
@@ -304,12 +334,16 @@ public final class MiniRedstone {
             for (Direction side : Direction.values()) {
                 BlockPos beside = pos.relative(side);
                 toTell.add(beside);
-                if (side != Direction.UP && level.getBlockState(beside).isRedstoneConductor(level, beside)) {
+                boolean powersUpwards = side != Direction.UP || hasLinesOffTheFloor(level, pos);
+                if (powersUpwards && level.getBlockState(beside).isRedstoneConductor(level, beside)) {
                     for (Direction onward : Direction.values()) {
                         toTell.add(beside.relative(onward));
                     }
                 }
             }
+        }
+        for (Spot line : changes.keySet()) {
+            line.sides().forEach(side -> MiniLinks.dustOverTheEdge(view, line, side).forEach(dust -> toTell.add(dust.pos())));
         }
         toTell.removeAll(bySpace.keySet());
         toTell.removeIf(pos -> !level.isLoaded(pos));
@@ -319,7 +353,7 @@ public final class MiniRedstone {
         bySpace.keySet().forEach(pos -> SharedTorches.look(level, pos));
 
         for (Spot line : changes.keySet()) {
-            for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (Direction side : line.sides()) {
                 for (Spot next : MiniLinks.beside(view, line, side)) {
                     if (Mini.isDiode(MiniLinks.at(view, next))) {
                         check(level, next);
@@ -327,6 +361,11 @@ public final class MiniRedstone {
                 }
             }
         }
+    }
+
+    private static boolean hasLinesOffTheFloor(ServerLevel level, BlockPos pos) {
+        Cell cell = CellLevel.of(level).get(pos);
+        return cell != null && cell.parts().stream().anyMatch(piece -> Mini.isWire(piece) && piece.heldFrom() != Direction.DOWN);
     }
 
     /** The small lines of a level as a network, with the power each gets from outside it. */
@@ -346,7 +385,7 @@ public final class MiniRedstone {
         @Override
         public List<Spot> neighbours(Spot line) {
             List<Spot> joined = new ArrayList<>(4);
-            for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (Direction side : line.sides()) {
                 for (Spot next : MiniLinks.beside(view, line, side)) {
                     if (Mini.isWire(MiniLinks.at(view, next))) {
                         joined.add(next);
@@ -359,6 +398,12 @@ public final class MiniRedstone {
         @Override
         public int strength(Spot line) {
             return MiniLinks.at(view, line).data();
+        }
+
+        /** Two half steps for each block: one into a quarter, both into a line as long as a block. */
+        @Override
+        public int cost(Spot line) {
+            return line.isWhole() ? 2 : 1;
         }
 
         @Override
@@ -403,6 +448,13 @@ public final class MiniRedstone {
         }
         if (Mini.isComparator(piece)) {
             refreshComparator(level, spot, piece);
+        } else if (Mini.isObserver(piece)) {
+            boolean pulse = !piece.state().getValue(ObserverBlock.POWERED);
+            swap(level, spot, piece, piece.withState(piece.state().setValue(ObserverBlock.POWERED, pulse)));
+            if (pulse) {
+                startWait(level, spot, MiniObservers.DELAY);
+            }
+            tellBehind(level, spot, piece);
         } else if (Mini.isRepeater(piece)) {
             BlockState state = piece.state();
             boolean input = MiniPower.intoRear(level, spot, piece) > 0;
@@ -445,8 +497,8 @@ public final class MiniRedstone {
         Direction front = Mini.output(diode);
         // What it faces may stand a little higher or lower, in the space above or below the next one.
         MiniLinks.beside(MiniLinks.View.of(level), spot, front).forEach(faced -> touched(level, faced.pos()));
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            if (!Mini.onFace(diode, side)) {
+        for (Direction side : spot.sides()) {
+            if (!spot.isAtBorder(side)) {
                 continue;
             }
             BlockPos beside = spot.pos().relative(side);
@@ -460,6 +512,34 @@ public final class MiniRedstone {
                 level.updateNeighborsAtExceptFromFacing(beside, Mini.port(), side.getOpposite(), null);
                 // A full-size repeater notes that it is locked when the shape of what is beside it changes.
                 level.neighborShapeChanged(side.getOpposite(), beside, spot.pos(), level.getBlockState(spot.pos()), Block.UPDATE_ALL, 512);
+            }
+        }
+    }
+
+    /** The pulse of an observer starts or ends: what lies behind it hears of it. */
+    private static void tellBehind(ServerLevel level, Spot spot, Piece observer) {
+        Direction back = Mini.output(observer);
+        BlockPos behind = MiniObservers.givesOutOfSpace(observer) ? spot.pos().relative(back) : spot.pos();
+        if (!level.isLoaded(behind)) {
+            return;
+        }
+        if (Mini.isPort(level.getBlockState(behind))) {
+            touched(level, behind);
+        } else {
+            level.neighborChanged(behind, Mini.port(), null);
+            level.updateNeighborsAtExceptFromFacing(behind, Mini.port(), back.getOpposite(), null);
+        }
+    }
+
+    /** The rule for lines over the edges of whole blocks was changed, so all lines look for what they join now. */
+    private static void joinAnew() {
+        for (ServerLevel level : List.copyOf(STATES.keySet())) {
+            for (BlockPos pos : CellLevel.of(level).withLines()) {
+                if (level.isLoaded(pos) && level.shouldTickBlocksAt(pos)) {
+                    spaceChanged(level, pos, true);
+                } else {
+                    state(level).loaded.add(pos);
+                }
             }
         }
     }

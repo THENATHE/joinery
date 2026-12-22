@@ -5,6 +5,7 @@ import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellNetworking;
 import com.thenathe.joinery.cells.CellStore;
 import com.thenathe.joinery.cells.MiniLinks;
+import com.thenathe.joinery.config.ServerSettings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -34,6 +35,12 @@ final class ClientCells {
             @Override
             public BlockState block(BlockPos pos) {
                 return level.getBlockState(pos);
+            }
+
+            @Override
+            public boolean flows() {
+                ServerSettings rules = ServerSettings.received();
+                return rules != null && rules.flowingRedstone;
             }
         };
     }

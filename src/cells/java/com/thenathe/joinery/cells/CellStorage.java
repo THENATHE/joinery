@@ -12,6 +12,7 @@ import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -35,8 +36,9 @@ public final class CellStorage {
                 Codec.INT.fieldOf("dx").forGetter(wait -> wait.spot.dx()),
                 Codec.INT.optionalFieldOf("dy", 0).forGetter(wait -> wait.spot.dy()),
                 Codec.INT.fieldOf("dz").forGetter(wait -> wait.spot.dz()),
-                Codec.LONG.fieldOf("until").forGetter(Wait::until))
-                .apply(instance, (pos, dx, dy, dz, until) -> new Wait(new Spot(pos, dx, dy, dz), until)));
+                Codec.LONG.fieldOf("until").forGetter(Wait::until),
+                Direction.CODEC.optionalFieldOf("on", Direction.DOWN).forGetter(wait -> wait.spot.on()))
+                .apply(instance, (pos, dx, dy, dz, until, on) -> new Wait(new Spot(pos, dx, dy, dz, on), until)));
     }
 
     private static final AttachmentType<List<Wait>> WAITS =

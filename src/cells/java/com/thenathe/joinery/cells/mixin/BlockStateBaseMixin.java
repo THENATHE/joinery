@@ -114,7 +114,7 @@ abstract class BlockStateBaseMixin {
         if (updated.isAir() && !asState().isAir()) {
             // A lantern on a slab in the same space stands on that slab, whatever is under the space.
             Cell cell = CellLevel.find(level, pos);
-            return cell != null && cell.host(asState()).dy() != 0 ? asState() : updated;
+            return cell != null && !cell.host(asState()).isHeldByNeighbour() ? asState() : updated;
         }
         return direction.getAxis().isHorizontal() ? Posts.towardsPosts(updated, level, pos, direction) : updated;
     }
@@ -145,7 +145,7 @@ abstract class BlockStateBaseMixin {
             return survives;
         }
         Cell cell = CellLevel.find(level, pos);
-        return cell != null && cell.host(asState()).dy() != 0;
+        return cell != null && !cell.host(asState()).isHeldByNeighbour();
     }
 
     /** An explosion that takes the block in the world takes everything in its space, each piece with its own drops. */

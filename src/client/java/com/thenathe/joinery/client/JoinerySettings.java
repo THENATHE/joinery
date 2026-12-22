@@ -26,8 +26,14 @@ public final class JoinerySettings {
     private JoinerySettings() {}
 
     static void received(SettingsNetworking.Sync payload) {
-        ServerSettings.setReceived(ServerSettings.fromJson(payload.json()));
+        ServerSettings before = ServerSettings.received();
+        ServerSettings settings = ServerSettings.fromJson(payload.json());
+        ServerSettings.setReceived(settings);
         mayEditServer = payload.mayEdit();
+        if (before != null && before.flowingRedstone != settings.flowingRedstone) {
+            // Lines everywhere are joined another way now, though no block has changed.
+            Minecraft.getInstance().levelExtractor.allChanged();
+        }
     }
 
     static void disconnected() {
@@ -108,6 +114,8 @@ public final class JoinerySettings {
                 .add(Setting.slider("pieces_per_space", defaults.piecesPerSpace, 2, ServerSettings.MOST_PIECES, 1,
                         value -> Component.literal(Integer.toString(value)), () -> settings.piecesPerSpace, value -> settings.piecesPerSpace = value))
                 .add(toggle("redstone_pieces", defaults.redstonePieces, () -> settings.redstonePieces, value -> settings.redstonePieces = value))
+                .add(toggle("wall_redstone", defaults.wallRedstone, () -> settings.wallRedstone, value -> settings.wallRedstone = value))
+                .add(toggle("flowing_redstone", defaults.flowingRedstone, () -> settings.flowingRedstone, value -> settings.flowingRedstone = value))
                 .add(toggle("off_grid_mounts", defaults.offGridMounts, () -> settings.offGridMounts, value -> settings.offGridMounts = value));
     }
 

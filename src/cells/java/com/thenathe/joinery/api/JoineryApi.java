@@ -8,6 +8,7 @@ import com.thenathe.joinery.cells.PieceDrawing;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -58,11 +59,22 @@ public final class JoineryApi {
 
     /**
      * How large a block of a shared space is drawn: 0.5 for quarter-size dust, repeaters and comparators, whose block
-     * states are those of the full-size ones, and 1 for everything else. Half-size ones stand on the middle of their floor.
+     * states are those of the full-size ones, and 1 for everything else. Half-size ones stand on the middle of their floor,
+     * or of the surface that {@link #surfacesAt} names.
      */
     public static float sizeOf(SharedPiece piece) {
-        Piece asKept = new Piece(piece.state(), Math.round(piece.x() * 16), Math.round(piece.y() * 16), Math.round(piece.z() * 16));
-        return Mini.is(asKept) ? 0.5f : 1;
+        int moved = (piece.x() != 0 ? 1 : 0) + (piece.y() != 0 ? 1 : 0) + (piece.z() != 0 ? 1 : 0);
+        return moved >= 2 && Mini.canBeMini(piece.state()) ? 0.5f : 1;
+    }
+
+    /**
+     * The side of the space each block of {@link #piecesAt} lies against, in the same order. Dust, repeaters and
+     * comparators on a wall or ceiling have the block state they would have on the floor, and are drawn turned about
+     * the middle of the space so that the floor comes to that side and north, on a wall, points up.
+     */
+    public static List<Direction> surfacesAt(Level level, BlockPos pos, BlockState host) {
+        Cell cell = CellLevel.find(level, pos);
+        return cell == null ? List.of() : cell.pieces(host).stream().map(Piece::heldFrom).toList();
     }
 
     /**

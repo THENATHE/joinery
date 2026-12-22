@@ -81,7 +81,7 @@ public final class CellChanges {
         }
         // A small line changes strength and a torch switches; the one the player meant is the one standing in that place.
         Piece meant = cell.parts().contains(piece) ? piece : cell.parts().stream()
-                .filter(part -> (Mini.is(part) || Sharing.isTorch(part.state())) && Spot.of(pos, piece).holds(part) && part.state().is(piece.state().getBlock()))
+                .filter(part -> (Mini.is(part) || Sharing.isTorch(part.state())) && MinedPiece.isSame(pos, piece, part))
                 .findFirst().orElse(null);
         if (meant != null) {
             write(level, pos, cell.pieces(host), meant, QUIET);
@@ -126,11 +126,13 @@ public final class CellChanges {
             // A bed or door is never taken out of the world, and what lies under it is a carpet.
             return InteractionResult.PASS;
         }
+        List<Piece> before = seenBefore(level, pos);
         focus(level, pos, Cells.pieceAt(level, pos, context.getClickLocation()));
         try {
             return use.get();
         } finally {
             settle(level, pos);
+            showObservers(level, pos, before);
         }
     }
 
@@ -140,16 +142,28 @@ public final class CellChanges {
      * around it, which found no dust here meanwhile.
      */
     public static <T> T actOnPiece(Level level, BlockPos pos, Piece piece, Supplier<T> action) {
+        List<Piece> before = seenBefore(level, pos);
         focus(level, pos, piece);
         try {
             return action.get();
         } finally {
             settle(level, pos);
+            showObservers(level, pos, before);
             BlockState host = level.getBlockState(pos);
             if (Sharing.mustBeHost(host)) {
                 level.neighborChanged(pos, host.getBlock(), null);
                 tellFarAround(level, pos, host.getBlock());
             }
+        }
+    }
+
+    private static List<Piece> seenBefore(Level level, BlockPos pos) {
+        return level instanceof ServerLevel serverLevel ? MiniObservers.before(serverLevel, pos) : null;
+    }
+
+    private static void showObservers(Level level, BlockPos pos, List<Piece> before) {
+        if (level instanceof ServerLevel serverLevel) {
+            MiniObservers.compare(serverLevel, pos, before);
         }
     }
 
@@ -172,7 +186,9 @@ public final class CellChanges {
         List<Piece> parts = new ArrayList<>(cell.parts());
         parts.replaceAll(part -> swaps.getOrDefault(part, part));
         Cell changed = new Cell(host.dx(), host.dy(), host.dz(), parts, cell.isWet());
+        List<Piece> before = MiniObservers.before(level, pos);
         store.put(pos.asLong(), changed);
+        MiniObservers.compare(level, pos, before);
         CellStorage.save(level, pos);
         CellNetworking.sendUpdate(level, pos, hostState, changed);
     }
@@ -291,7 +307,7 @@ public final class CellChanges {
 
     /** Takes out what water carries off. It does that to small redstone as to the full-size kind. */
     private static List<Piece> takeWashedAway(List<Piece> standing) {
-        List<Piece> washedAway = standing.stream().filter(piece -> Mini.is(piece) || Sharing.isTorch(piece.state())).toList();
+        List<Piece> washedAway = standing.stream().filter(piece -> Mini.is(piece) && !Mini.isObserver(piece) || Sharing.isTorch(piece.state())).toList();
         standing.removeAll(washedAway);
         return washedAway;
     }
@@ -355,16 +371,29 @@ public final class CellChanges {
     }
 
     private static boolean isSupported(Level level, BlockPos pos, Piece piece, List<Piece> standing) {
-        if (Sharing.isStructural(piece.state())) {
+        if (Sharing.isStructural(piece.state()) || Mini.isObserver(piece)) {
             return true;
         }
-        if (piece.dy() == 0 || Sharing.hangsOnNeighbour(piece.state())) {
-            return survivesAsPiece(piece.state(), level, pos);
+        if (piece.isHeldByNeighbour()) {
+            return piece.heldFrom() == Direction.DOWN || !Mini.is(piece) ? survivesAsPiece(piece.state(), level, pos)
+                    : holdsRedstone(level, pos, piece.heldFrom());
         }
+        // A rod that hung over a slab in a world from before walls were shared stands on that slab.
+        return touches(piece, piece.heldFrom(), standing) || touches(piece, Direction.DOWN, standing);
+    }
+
+    /** Whether redstone can lie on the block at one side of a space: that needs a whole face, as it does on the floor. */
+    static boolean holdsRedstone(Level level, BlockPos pos, Direction side) {
+        BlockPos beside = pos.relative(side);
+        return level.getBlockState(beside).isFaceSturdy(level, beside, side.getOpposite());
+    }
+
+    private static boolean touches(Piece piece, Direction side, List<Piece> standing) {
         AABB box = piece.outline().bounds();
-        VoxelShape below = Shapes.create(box.minX, box.minY - 1.0 / 16, box.minZ, box.maxX, box.minY, box.maxZ);
-        return standing.stream().anyMatch(other -> other != piece
-                && Shapes.joinIsNotEmpty(below, other.outline(), BooleanOp.AND));
+        double thin = 1.0 / 16;
+        VoxelShape beyond = Shapes.create(box.move(thin * side.getStepX(), thin * side.getStepY(), thin * side.getStepZ()));
+        VoxelShape rim = Shapes.join(beyond, Shapes.create(box), BooleanOp.ONLY_FIRST);
+        return standing.stream().anyMatch(other -> other != piece && Shapes.joinIsNotEmpty(rim, other.outline(), BooleanOp.AND));
     }
 
     private static Piece bestHost(List<Piece> pieces) {
@@ -401,6 +430,14 @@ public final class CellChanges {
             return;
         }
         Piece host = chosenHost != null ? chosenHost : bestHost(pieces);
+        if (Sharing.mustBeHost(host.state()) && !Mini.is(host) && Mini.isPort(level.getBlockState(pos))) {
+            // The dust goes back to the game, and turns to what lies around it as if it had just been placed.
+            BlockState turned = Block.updateFromNeighbourShapes(host.state(), level, pos);
+            pieces = new ArrayList<>(pieces);
+            pieces.remove(host);
+            host = turned.isAir() ? host : host.withState(turned);
+            pieces.add(host);
+        }
         // Dust can't stand in open water, but a slab under water stays so while a lever beside it is the host.
         boolean hidden = water && !host.state().hasProperty(BlockStateProperties.WATERLOGGED) && !level.getBlockState(pos).liquid();
         List<Piece> parts = new ArrayList<>(pieces);
@@ -426,14 +463,15 @@ public final class CellChanges {
     /** Writes the host and the cell together, then updates light, the save data and every watching player. */
     static void apply(Level level, BlockPos pos, BlockState host, Cell cell, int flags) {
         CellStore store = CellLevel.of(level);
+        List<Piece> seen = seenBefore(level, pos);
         store.put(pos.asLong(), cell);
+        long changing = store.changing;
         if (level.getBlockState(pos) != host) {
-            long before = store.changing;
             store.changing = pos.asLong();
             try {
                 level.setBlock(pos, host, flags);
             } finally {
-                store.changing = before;
+                store.changing = changing;
             }
             boolean lost = cell != null && store.get(pos) == cell && !fillsSamePlace(host, level.getBlockState(pos));
             if (lost && level instanceof ServerLevel serverLevel) {
@@ -442,10 +480,16 @@ public final class CellChanges {
             }
         } else if ((flags & Block.UPDATE_NEIGHBORS) != 0) {
             // The host is the same, but what is beside the space may have to let go of a piece that went.
-            host.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+            store.changing = pos.asLong();
+            try {
+                host.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+            } finally {
+                store.changing = changing;
+            }
             level.updateNeighborsAt(pos, host.getBlock());
         }
         level.getChunkSource().getLightEngine().checkBlock(pos);
+        showObservers(level, pos, seen);
         if (level instanceof ServerLevel serverLevel) {
             if (cell == null || (flags & Block.UPDATE_NEIGHBORS) != 0) {
                 for (Direction side : Direction.values()) {
