@@ -63,6 +63,11 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("leave-world".equals(System.getProperty("joinery.qa.scenario"))) {
+                leaveWorld();
+                write();
+                return;
+            }
             if ("old-world".equals(System.getProperty("joinery.qa.scenario"))) {
                 oldWorld();
                 write();
@@ -73,7 +78,6 @@ public final class JoineryQa implements FabricClientGameTest {
                 game = save.open();
                 game.getConnection().waitForChunksRender();
                 checkReloaded();
-                Files.write(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("spaces.txt"), spaces());
                 game.close();
             }
         } catch (Throwable problem) {
@@ -445,10 +449,28 @@ public final class JoineryQa implements FabricClientGameTest {
         picture("mounts-reloaded");
     }
 
-    /**
-     * Opens the world an earlier version left behind after the whole play-through: {@code --prop world=} names that run's
-     * folder, where the shared spaces it had are listed too.
-     */
+    /** Builds with what 0.6.0 knows, for that version's jar, and lists the shared spaces the world is left with. */
+    private void leaveWorld() throws java.io.IOException {
+        openWorld();
+        sharing();
+        stacks();
+        copper();
+        coverings();
+        posts();
+        plants();
+        rails();
+        redstone();
+        smallRedstone();
+        smallRedstoneMeetsTheRest();
+        footing();
+        fencesBesidePosts();
+        mounts();
+        startWaitBeforeLeaving();
+        Files.write(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("spaces.txt"), spaces());
+        game.close();
+    }
+
+    /** Opens the world an earlier version left behind with "leave-world": {@code --prop world=} names that run's folder. */
     private void oldWorld() throws java.io.IOException {
         Path earlier = Path.of(System.getProperty("joinery.qa.world"));
         openWorld();
@@ -468,7 +490,7 @@ public final class JoineryQa implements FabricClientGameTest {
         lost.removeAll(after);
         List<String> added = new ArrayList<>(after);
         added.removeAll(before);
-        check("the old world has shared spaces", before.size() > 50, before.size());
+        check("the old world has shared spaces", before.size() > 30, before.size());
         check("every space of an older version is as it was", lost.isEmpty() && added.isEmpty(), "before: " + lost + " now: " + added);
         checkReloaded();
         game.close();
@@ -486,6 +508,8 @@ public final class JoineryQa implements FabricClientGameTest {
                             lines.add(pos.toShortString() + " " + cell.pieces(level.getBlockState(pos))));
                 }
             }
+            // The repeater left waiting has gone on by the time the world is looked at again.
+            lines.removeIf(line -> line.startsWith(WAITING.toShortString()));
             lines.sort(null);
             return lines;
         });
