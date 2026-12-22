@@ -13,8 +13,8 @@
     "license": "MIT",
     "environment": "*",
     "entrypoints": {
-        "main": ["com.thenathe.joinery.shapes.Shapes", "com.thenathe.joinery.config.SettingsNetworking", "com.thenathe.joinery.cells.Cells", "com.thenathe.joinery.mounts.Mounts"],
-        "client": ["com.thenathe.joinery.client.JoineryClient"],
+        "main": ["com.thenathe.joinery.shapes.Shapes", "com.thenathe.joinery.config.SettingsNetworking", "com.thenathe.joinery.cells.Cells", "com.thenathe.joinery.probe.RedstoneProbe", "com.thenathe.joinery.mounts.Mounts"],
+        "client": ["com.thenathe.joinery.client.JoineryClient", "com.thenathe.joinery.client.ProbeClicks"],
         "modmenu": ["com.thenathe.joinery.client.JoineryModMenu"],
         "jade": ["com.thenathe.joinery.client.jade.JoineryJadePlugin"]
     },

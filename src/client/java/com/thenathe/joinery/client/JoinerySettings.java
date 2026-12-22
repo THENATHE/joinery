@@ -65,6 +65,7 @@ public final class JoinerySettings {
                 .add(toggle("ghost", defaults.ghost, () -> config.ghost, value -> config.ghost = value))
                 .add(Setting.slider("ghost_strength", defaults.ghostStrength, ClientConfig.LEAST_GHOST_STRENGTH, 100, 5,
                         value -> Component.literal(value + "%"), () -> config.ghostStrength, value -> config.ghostStrength = value))
+                .add(toggle("visual_helper", defaults.visualHelper, () -> config.visualHelper, value -> config.visualHelper = value))
                 .note("ghost_when")
                 .add(ghostWhen("ghost_small", defaults.ghostSmall, () -> config.ghostSmall, value -> config.ghostSmall = value))
                 .add(ghostWhen("ghost_shapes", defaults.ghostShapes, () -> config.ghostShapes, value -> config.ghostShapes = value))
@@ -108,6 +109,7 @@ public final class JoinerySettings {
                 .add(Setting.slider("pieces_per_space", defaults.piecesPerSpace, 2, ServerSettings.MOST_PIECES, 1,
                         value -> Component.literal(Integer.toString(value)), () -> settings.piecesPerSpace, value -> settings.piecesPerSpace = value))
                 .add(toggle("redstone_pieces", defaults.redstonePieces, () -> settings.redstonePieces, value -> settings.redstonePieces = value))
+                .add(toggle("redstone_probe", defaults.redstoneProbe, () -> settings.redstoneProbe, value -> settings.redstoneProbe = value))
                 .add(toggle("off_grid_mounts", defaults.offGridMounts, () -> settings.offGridMounts, value -> settings.offGridMounts = value));
     }
 

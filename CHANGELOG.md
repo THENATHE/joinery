@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0+26.4
+
+- Fixed: the ghost of a bed, door or tall plant only showed one of its two blocks.
+- The ghost of scaffolding shows where the scaffolding goes, not the block you click.
+- A client setting, "Visual building helper": the ghost shows for everything you hold, for ordinary clicks, without shared placing. It never changes where a block goes. A key can be set for it.
+- The redstone probe, a new item made of flint, a gold ingot and redstone dust. It never wears out. A right click gives a spot one tick of redstone power, a left click shows what the redstone there is doing.
+- A world rule, "Redstone probe". Off, the recipe gives nothing and the item does nothing. It is separate from "Redstone in shared spaces".
+
 ## 0.7.0+26.4
 
 - A redstone torch shares a space with dust and small redstone. It takes one quarter and powers all redstone in its space. It goes out when the block it is attached to is powered, and burns out as usual.

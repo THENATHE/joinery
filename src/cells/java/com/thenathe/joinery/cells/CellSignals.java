@@ -21,12 +21,12 @@ public final class CellSignals {
 
     /** The strongest signal the other pieces give in a direction, or zero. */
     public static int ofParts(BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
-        return strongest(level, pos, direction, direct, state -> true);
+        return Math.max(Pulses.signal(level, pos, direction, direct), strongest(level, pos, direction, direct, state -> true));
     }
 
     /** The strongest direct signal the levers and buttons of a space give in a direction, or zero. */
     static int ofSwitches(BlockGetter level, BlockPos pos, Direction direction) {
-        return strongest(level, pos, direction, true, Sharing::worksAsPiece);
+        return Math.max(Pulses.signal(level, pos, direction, true), strongest(level, pos, direction, true, Sharing::worksAsPiece));
     }
 
     private static int strongest(BlockGetter level, BlockPos pos, Direction direction, boolean direct, Predicate<BlockState> which) {
@@ -52,9 +52,9 @@ public final class CellSignals {
 
     /** The strongest signal the other pieces give to the dust lying in their own space. */
     public static int intoOwnSpace(BlockGetter level, BlockPos pos) {
-        int strongest = 0;
+        int strongest = Pulses.fills(level, pos) ? 15 : 0;
         for (Direction direction : Direction.values()) {
-            strongest = Math.max(strongest, ofParts(level, pos, direction, false));
+            strongest = Math.max(strongest, strongest(level, pos, direction, false, state -> true));
         }
         return strongest;
     }
@@ -65,7 +65,7 @@ public final class CellSignals {
      * and aren't dust, and so miss a lever beside a lantern, or a torch in the next piece of dust's space.
      */
     public static int intoDust(BlockGetter level, BlockPos dust) {
-        if (!(level instanceof CellLevel cells) || !cells.joinery$cells().mayHaveSignalsNear(dust)) {
+        if (!(level instanceof CellLevel cells) || !cells.joinery$cells().mayHaveSignalsNear(dust) && !Pulses.anyIn(level)) {
             return 0;
         }
         int strongest = intoOwnSpace(level, dust);

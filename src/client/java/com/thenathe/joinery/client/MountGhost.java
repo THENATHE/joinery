@@ -56,7 +56,7 @@ public final class MountGhost {
 
     static void tick(Minecraft client) {
         outline = null;
-        if (client.player == null || !ClientConfig.get().ghost || !(client.hitResult instanceof BlockHitResult hit)) {
+        if (client.player == null || !ClientConfig.get().showsGhosts() || !(client.hitResult instanceof BlockHitResult hit)) {
             return;
         }
         for (InteractionHand hand : InteractionHand.values()) {
@@ -66,7 +66,7 @@ public final class MountGhost {
                 return;
             }
             ItemStack stack = client.player.getItemInHand(hand);
-            boolean ordinary = ClientConfig.get().ghostMounts == GhostWhen.ALWAYS && !JoineryClient.isSharing()
+            boolean ordinary = ClientConfig.get().inForce(ClientConfig.get().ghostMounts) == GhostWhen.ALWAYS && !JoineryClient.isSharing()
                     && hit.getType() == HitResult.Type.BLOCK;
             if (ordinary && (stack.is(Items.ITEM_FRAME) || stack.is(Items.GLOW_ITEM_FRAME))) {
                 outline = onFace(hit, FRAME_WIDTH);
