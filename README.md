@@ -29,6 +29,13 @@ Without a key held or switched on, clicks place blocks as they always have.
 - **Redstone.** Levers and buttons share a space and go on working: click the one you look at. Redstone dust shares
   a space too, on a slab or under and around other pieces, and stays ordinary dust to the game and to mods that speed
   redstone up. A lever or button powers dust in its own space. A world rule turns all of this off.
+- **Small redstone.** With shared placing on, redstone dust, repeaters and comparators go into the quarter you aim
+  at, at half size, on the floor or on a slab or carpet in the space. Small dust joins the small dust half a block
+  away, in the same space or the next, and carries a signal fifteen blocks as usual: it loses one step of strength
+  for every two quarters. At the edge of its space a small line powers, and is powered by, whatever full-size dust
+  lying there would: dust, lamps, pistons, solid blocks, repeaters. A lever or button in the same space powers the
+  small dust beside it. Small repeaters take their delay from clicking and can be locked from the side; small
+  comparators compare, subtract and read a container behind them. One setting switches between small and full size.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -49,7 +56,8 @@ Without a key held or switched on, clicks place blocks as they always have.
 Open them from Mod Menu (optional) or with the settings key. Your own choices are the ghost, the snap distance for
 frames and paintings, wheel or strip, and what the B key covers. The ghost has a choice for each kind of thing (small
 blocks, shapes, other blocks, frames and paintings): only with shared placing, or always. "Place anywhere in the
-space" puts a block wherever there is room in the space you click, without aiming at a quarter. Operators can also turn shared spaces or off-grid
+space" puts a block wherever there is room in the space you click, without aiming at a quarter. "Redstone with shared
+placing" chooses between small redstone in a quarter and full-size dust that takes the whole space. Operators can also turn shared spaces or off-grid
 hanging off for the whole world and limit how many blocks fit in a space. That leaves everything already built as it is.
 
 The files are `config/joinery-client.json` and `config/joinery-server.json`.
@@ -57,7 +65,12 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 ## Known gaps
 
 - Pistons don't move shared spaces.
-- Redstone: no quarter-size dust, repeaters or comparators yet. Torches, repeaters, comparators and pressure plates can't share a space. Dust on a slab doesn't step down visibly to dust beside it. With Alternate Current, a lever doesn't power dust in its own space (untested).
+- Redstone: torches and pressure plates can't share a space, and full-size repeaters and comparators can't either.
+  Full-size dust on a slab doesn't step down visibly to dust beside it.
+- Small redstone only joins small redstone at the same height: a line doesn't climb from the floor onto a slab. A
+  small repeater can't lock a full-size one beside it. A small comparator doesn't read item frames. Small dust powers
+  full-size dust through a solid block, which full-size dust doesn't do. A lantern sharing a space with small
+  redstone gives no light when ScalableLux or Starlight is installed.
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
 - A fence placed beside a space of corner posts afterwards may hold its arm the wrong way until something next to it changes.
 - The rails between corner posts are drawn only: they have no outline and don't block anything. Walls in quarters stand against each other without a rail.
@@ -85,6 +98,8 @@ it, and frames and paintings hung off the grid move back to it or drop.
 - Carpets under other blocks: idea by Dooji (Underlay)
 - Frames and paintings anywhere on a surface: idea by tazer (Offgrid)
 - One item per block family with switchable shapes: idea by tazer (Clutter No More)
+- Small redstone settles a whole network of lines in one pass, strongest first, and tells each block around it once:
+  that way of working follows Alternate Current by Space Walker (MIT), which does it for the game's own dust.
 - The House look follows the menu styling of VoxelSprout UI, the library inside Buildprint and Sorted, with written
   permission from its author, L4stIdi0t: its colours, measurements and the way its panels and controls are drawn are
   closely modelled on that library. No files or assets from those mods are included.

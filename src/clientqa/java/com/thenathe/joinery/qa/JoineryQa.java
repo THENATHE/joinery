@@ -1008,12 +1008,27 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(10);
         check("a small repeater passes its signal on after its delay", !early && lit(79), early + " " + piecesAt(delayed));
 
+        // A second small repeater pointing into its side locks it: it keeps its signal when the input goes.
+        stand(78.5, -60, 5.5, 180, 30);
+        placeSmall("minecraft:repeater", 78.25, 3.75);
+        command("setblock 78 -60 4 redstone_block");
+        context.waitTicks(6);
+        command("setblock 77 -60 3 air");
+        context.waitTicks(14);
+        check("a small repeater is locked by one pointing into its side", lit(79)
+                && smallAt(delayed).stream().anyMatch(piece -> piece.state().toString().contains("locked=true")), piecesAt(delayed));
+        command("setblock 78 -60 4 air");
+        context.waitTicks(16);
+        check("and goes on once the lock is gone", !lit(79)
+                && smallAt(delayed).stream().noneMatch(piece -> piece.state().toString().contains("locked=true")), piecesAt(delayed));
+
         // A small comparator reads a composter and can be set to subtract.
         BlockPos measuring = new BlockPos(82, -60, 3);
         stand(80.5, -60, 3.5, -90, 30);
         placeSmall("minecraft:comparator", 82.25, 3.25);
         placeSmall("minecraft:redstone", 82.75, 3.25);
         placeSmall("minecraft:redstone", 83.25, 3.25);
+        placeSmall("minecraft:redstone", 83.75, 3.25);
         command("setblock 84 -60 3 redstone_lamp");
         command("setblock 81 -60 3 composter[level=4]");
         context.waitTicks(6);
@@ -1023,7 +1038,7 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(6);
         check("and follows it", smallAt(measuring).stream().map(Piece::data).sorted().toList().equals(List.of(7, 14)), piecesAt(measuring));
         check("a small line runs on into the next space, a half step weaker for each quarter",
-                smallAt(measuring.east()).stream().map(Piece::data).toList().equals(List.of(13)) && lit(84), piecesAt(measuring.east()));
+                smallAt(measuring.east()).stream().map(Piece::data).sorted().toList().equals(List.of(12, 13)) && lit(84), piecesAt(measuring.east()));
         command("item replace entity @a weapon.mainhand with air");
         stand(82.5, -60, 1.2, 0, 30);
         click(82.25, -59.95, 3.25);

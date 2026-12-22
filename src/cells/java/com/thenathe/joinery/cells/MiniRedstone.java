@@ -74,6 +74,9 @@ public final class MiniRedstone {
 
     /** Something in or beside a space changed: its lines, repeaters and comparators look at their surroundings again. */
     public static void touched(ServerLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) {
+            return;
+        }
         State state = state(level);
         state.touched.add(pos.immutable());
         if (state.running) {
@@ -210,6 +213,7 @@ public final class MiniRedstone {
             }
         }
         toTell.removeAll(bySpace.keySet());
+        toTell.removeIf(pos -> !level.isLoaded(pos));
         toTell.forEach(pos -> level.neighborChanged(pos, Mini.port(), null));
 
         for (Spot line : changes.keySet()) {
@@ -303,6 +307,9 @@ public final class MiniRedstone {
                 continue;
             }
             BlockPos beside = spot.pos().relative(side);
+            if (!level.isLoaded(beside)) {
+                continue;
+            }
             if (Mini.isPort(level.getBlockState(beside))) {
                 touched(level, beside);
             } else if (side == front) {

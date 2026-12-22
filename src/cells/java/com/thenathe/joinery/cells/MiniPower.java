@@ -42,6 +42,9 @@ final class MiniPower {
      * and the dust on the other side of a block would keep each other lit for ever.
      */
     private static int fromBlock(ServerLevel level, BlockPos pos, Direction towards) {
+        if (!level.isLoaded(pos)) {
+            return 0;
+        }
         BlockState state = level.getBlockState(pos);
         if (state.getBlock() instanceof RedstoneWireBlock) {
             return towards.getAxis().isHorizontal() ? Math.max(0, state.getValue(RedstoneWireBlock.POWER) - 1) : 0;
@@ -61,6 +64,9 @@ final class MiniPower {
         int power = 0;
         for (Direction side : Direction.values()) {
             BlockPos pos = block.relative(side);
+            if (!level.isLoaded(pos)) {
+                continue;
+            }
             BlockState state = level.getBlockState(pos);
             if (state.getBlock() instanceof RedstoneWireBlock) {
                 continue;
@@ -102,6 +108,9 @@ final class MiniPower {
         BlockPos pos = behind.pos();
         if (pos.equals(spot.pos())) {
             return fromSwitches(level, behind);
+        }
+        if (!level.isLoaded(pos)) {
+            return 0;
         }
         BlockState state = level.getBlockState(pos);
         if (Mini.isPort(state)) {
@@ -146,7 +155,8 @@ final class MiniPower {
                 } else if (Mini.output(piece) == side.getOpposite()) {
                     power = Math.max(power, Mini.outputPower(piece));
                 }
-            } else if (!beside.pos().equals(spot.pos()) && !Mini.isPort(level.getBlockState(beside.pos()))) {
+            } else if (!beside.pos().equals(spot.pos()) && level.isLoaded(beside.pos())
+                    && !Mini.isPort(level.getBlockState(beside.pos()))) {
                 power = Math.max(power, level.getControlInputSignal(beside.pos(), side, diodesOnly));
             }
         }
