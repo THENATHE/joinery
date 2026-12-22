@@ -137,6 +137,7 @@ public final class JoineryQa implements FabricClientGameTest {
         twoButtons();
         coveredHalves();
         givenUpMining();
+        cracks();
         twoMiners();
         wetSpaces();
         refusedPlacing();
@@ -2226,6 +2227,42 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     /** Two players mine two pieces of one space, and each gets the one they meant. */
+    /** The cracks lie on the piece that is mined, whoever mines it, and never on the block the world has there. */
+    private void cracks() {
+        stand(334.5, -60, 1.2, 0, 30);
+        command("fill 332 -61 0 336 -61 6 stone");
+        command("setblock 334 -60 3 stone_brick_slab");
+        placeOn("minecraft:oak_slab", 334.5, -59.5, 3.5);
+        command("clear @a");
+        List<Piece> pieces = piecesAt(space(334));
+        Piece upper = pieces.stream().filter(piece -> piece.state().is(Blocks.OAK_SLAB)).findFirst().orElseThrow();
+        Piece lower = pieces.stream().filter(piece -> piece.state().is(Blocks.STONE_BRICK_SLAB)).findFirst().orElseThrow();
+        look(334.5, -59.2, 3.0);
+        context.getInput().holdKey(options -> options.keyAttack);
+        context.waitTicks(30);
+        check("the cracks of the player's own mining are on the upper slab", crackedAt(334, context.computeOnClient(client -> client.player.getId()))
+                .equals(upper.state()), piecesAt(space(334)));
+        picture("cracks-upper");
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(4);
+        int other = 99999;
+        game.getServer().runOnServer(server -> {
+            var player = server.getPlayerList().getPlayers().getFirst();
+            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player,
+                    new com.thenathe.joinery.cells.CellNetworking.Mining(other, space(334), lower));
+            server.overworld().destroyBlockProgress(other, space(334), 7);
+        });
+        context.waitTicks(4);
+        check("another player's are on the slab under it", crackedAt(334, other).equals(lower.state()), crackedAt(334, other));
+        picture("cracks-lower");
+        game.getServer().runOnServer(server -> server.overworld().destroyBlockProgress(other, space(334), -1));
+    }
+
+    private net.minecraft.world.level.block.state.BlockState crackedAt(int x, int player) {
+        return context.computeOnClient(client -> com.thenathe.joinery.client.MiningLook.of(
+                new net.minecraft.client.renderer.state.level.BlockBreakingRenderState(space(x), client.level.getBlockState(space(x)), 5), player).blockState());
+    }
+
     private void twoMiners() {
         stand(340.5, -60, 1.2, 0, 30);
         command("fill 338 -61 0 344 -61 6 stone");
