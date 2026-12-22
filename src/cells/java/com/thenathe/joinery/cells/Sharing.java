@@ -6,8 +6,11 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.AbstractCandleBlock;
 import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.BedBlock;
@@ -21,6 +24,7 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
@@ -29,6 +33,8 @@ import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.TripWireBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.WeatheringCopper;
@@ -57,7 +63,9 @@ public final class Sharing {
     private Sharing() {}
 
     public static boolean canShare(BlockState state) {
-        if (state.is(NEVER) || state.isAir() || state.hasBlockEntity() || state.getBlock().asItem() == Items.AIR) {
+        if (state.is(NEVER) || state.isAir() || state.hasBlockEntity() 
+                // A pot with a plant in it has no item of its own.
+                || state.getBlock().asItem() == Items.AIR && !(state.getBlock() instanceof FlowerPotBlock)) {
             return false;
         }
         VoxelShape shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
@@ -70,6 +78,14 @@ public final class Sharing {
     /** Redstone parts that go on working beside other pieces: they are switched by hand and only give a signal. */
     public static boolean worksAsPiece(BlockState state) {
         return state.getBlock() instanceof LeverBlock || state.getBlock() instanceof ButtonBlock;
+    }
+
+    /** Whether a click on a piece does something to it: switches it, takes a plant out of a pot, or puts out a candle. */
+    public static boolean reactsTo(BlockState state, ItemStack held, Player player) {
+        if (state.getBlock() instanceof AbstractCandleBlock) {
+            return held.isEmpty() && player.getAbilities().mayBuild && state.getValue(AbstractCandleBlock.LIT);
+        }
+        return worksAsPiece(state) || state.getBlock() instanceof FlowerPotBlock;
     }
 
     /**
@@ -99,7 +115,8 @@ public final class Sharing {
 
     /** Anything that gives or carries a redstone signal. One world rule keeps all of it out of shared spaces. */
     public static boolean isRedstone(BlockState state) {
-        return state.isSignalSource() || state.getBlock() instanceof DiodeBlock || state.getBlock() instanceof RedstoneWireBlock;
+        return state.isSignalSource() || state.getBlock() instanceof DiodeBlock || state.getBlock() instanceof RedstoneWireBlock
+                || state.getBlock() instanceof TripWireBlock;
     }
 
     /**
@@ -140,6 +157,8 @@ public final class Sharing {
                 || block instanceof CakeBlock
                 || block instanceof DiodeBlock
                 || block instanceof RedstoneWireBlock
+                || block instanceof TripWireBlock
+                || block instanceof TripWireHookBlock
                 || block instanceof BaseRailBlock
                 || block instanceof BasePressurePlateBlock
                 || block instanceof FaceAttachedHorizontalDirectionalBlock

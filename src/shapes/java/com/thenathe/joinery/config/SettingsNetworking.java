@@ -60,6 +60,13 @@ public final class SettingsNetworking implements ModInitializer {
         });
     }
 
+    /** A player became an operator or no longer is one, so they may or may not edit the settings now. */
+    public static void permissionsChanged(MinecraftServer server, ServerPlayer player) {
+        if (player.connection != null && ServerPlayNetworking.canSend(player, Sync.TYPE)) {
+            send(server, player);
+        }
+    }
+
     private static void send(MinecraftServer server, ServerPlayer player) {
         ServerPlayNetworking.send(player, new Sync(ServerSettings.get().toJson(), mayEdit(server, player)));
     }

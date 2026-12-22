@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 
 /**
@@ -17,14 +16,17 @@ import net.minecraft.world.level.ChunkPos;
  */
 public final class CellStore {
     private static final int FILTER_BITS = 1 << 18;
+    private static final long NOWHERE = Long.MIN_VALUE;
 
     private final Map<Long, Cell> cells = new ConcurrentHashMap<>();
+    private final ChunkIndex byChunk = new ChunkIndex();
     private final AtomicLongArray filter = new AtomicLongArray(FILTER_BITS / 64);
     private final Set<Long> aging = ConcurrentHashMap.newKeySet();
-    private final Set<Long> copper = ConcurrentHashMap.newKeySet();
+    private final ChunkIndex copper = new ChunkIndex();
+    private final ChunkIndex signals = new ChunkIndex();
     private final Set<Long> torches = ConcurrentHashMap.newKeySet();
-    /** Set while this mod itself changes a host block, so the change isn't taken for someone else's. */
-    boolean changing;
+    /** Where this mod itself is changing a host block, so the change isn't taken for someone else's. */
+    long changing = NOWHERE;
 
     private static int bit(long pos) {
         return (int) HashCommon.mix(pos) & FILTER_BITS - 1;
@@ -43,29 +45,29 @@ public final class CellStore {
     public void put(long pos, Cell cell) {
         if (cell == null || cell.isPlain()) {
             cells.remove(pos);
+            byChunk.set(pos, false);
             aging.remove(pos);
-            copper.remove(pos);
+            copper.set(pos, false);
+            signals.set(pos, false);
             torches.remove(pos);
             return;
         }
         cells.put(pos, cell);
-        if (cell.parts().stream().anyMatch(CopperParts::ages)) {
-            aging.add(pos);
-        } else {
-            aging.remove(pos);
-        }
-        if (cell.parts().stream().anyMatch(CopperParts::isCopper)) {
-            copper.add(pos);
-        } else {
-            copper.remove(pos);
-        }
-        if (cell.parts().stream().anyMatch(part -> Sharing.isTorch(part.state()))) {
-            torches.add(pos);
-        } else {
-            torches.remove(pos);
-        }
+        byChunk.set(pos, true);
+        copper.set(pos, cell.parts().stream().anyMatch(CopperParts::isCopper));
+        signals.set(pos, cell.parts().stream().anyMatch(part -> part.state().isSignalSource() && !Mini.is(part)));
+        note(aging, pos, cell.parts().stream().anyMatch(CopperParts::ages));
+        note(torches, pos, cell.parts().stream().anyMatch(part -> Sharing.isTorch(part.state())));
         int bit = bit(pos);
         filter.getAndUpdate(bit >> 6, word -> word | 1L << bit);
+    }
+
+    private static void note(Set<Long> positions, long pos, boolean present) {
+        if (present) {
+            positions.add(pos);
+        } else {
+            positions.remove(pos);
+        }
     }
 
     /** Where copper waits to age in a piece the game itself doesn't tick. */
@@ -78,23 +80,23 @@ public final class CellStore {
         return torches;
     }
 
-    /** True when a piece the game doesn't see as a block is copper that counts for the ageing of copper at this place. */
-    boolean hasCopperPieceNear(BlockPos pos) {
-        for (long packed : copper) {
-            if (BlockPos.of(packed).distManhattan(pos) <= CopperParts.REACH) {
-                return true;
-            }
-        }
-        return false;
+    /** True when a piece the game doesn't see as a block may be copper that counts for the ageing of copper at this place. */
+    boolean mayHaveCopperNear(BlockPos pos) {
+        return copper.mayHaveNear(pos, CopperParts.REACH);
+    }
+
+    /** True when a lever, button or torch that isn't the block in the world may power dust at this place. */
+    boolean mayHaveSignalsNear(BlockPos pos) {
+        return signals.mayHaveNear(pos, CellSignals.REACH);
     }
 
     public void forEachIn(ChunkPos chunk, BiConsumer<BlockPos, Cell> action) {
-        cells.forEach((packed, cell) -> {
-            if (SectionPos.blockToSectionCoord(BlockPos.getX(packed)) == chunk.x()
-                    && SectionPos.blockToSectionCoord(BlockPos.getZ(packed)) == chunk.z()) {
+        for (long packed : byChunk.in(chunk)) {
+            Cell cell = cells.get(packed);
+            if (cell != null) {
                 action.accept(BlockPos.of(packed), cell);
             }
-        });
+        }
     }
 
     public void removeChunk(ChunkPos chunk) {

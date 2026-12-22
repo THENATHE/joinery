@@ -1,5 +1,6 @@
 package com.thenathe.joinery.mounts.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.thenathe.joinery.mounts.Mount;
@@ -43,6 +44,12 @@ abstract class HangingEntityMixin extends BlockAttachedEntity {
         if (mount != null) {
             callback.setReturnValue(Mounts.holds((HangingEntity) (Object) this, mount));
         }
+    }
+
+    /** The game only looks at the block in the world, which may be the dust beside a slab that the painting hangs on. */
+    @ModifyExpressionValue(method = "survives", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/blockscan/BlockMatcher;allMatched()Z"))
+    private boolean joinery$hangOnPiece(boolean supported) {
+        return supported || Mounts.isSupported(level(), (HangingEntity) (Object) this, false);
     }
 
     // Structures turn the entities they place.

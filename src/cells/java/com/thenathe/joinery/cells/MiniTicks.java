@@ -1,6 +1,7 @@
 package com.thenathe.joinery.cells;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,8 +53,8 @@ public final class MiniTicks<K> {
         return due;
     }
 
-    /** Everything that waits, with the time it waits for. */
+    /** Everything that waits, with the time it waits for, in the order it was scheduled. */
     public Map<K, Long> waiting() {
-        return Map.copyOf(waiting);
+        return Collections.unmodifiableMap(waiting);
     }
 }

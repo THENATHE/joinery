@@ -47,12 +47,14 @@ public final class JoineryClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             shareToggled &= ClientConfig.get().keepToggle;
             JoinerySettings.disconnected();
+            PieceMining.disconnected();
         });
         // Copper from mods that load after this one.
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CopperShapes.link());
 
         ClientPlayNetworking.registerGlobalReceiver(CellNetworking.Update.TYPE, (payload, context) -> ClientCells.update(payload));
         ClientPlayNetworking.registerGlobalReceiver(CellNetworking.ChunkCells.TYPE, (payload, context) -> ClientCells.load(payload));
+        ClientPlayNetworking.registerGlobalReceiver(CellNetworking.Mining.TYPE, (payload, context) -> PieceMining.otherMines(payload));
         ClientPlayNetworking.registerGlobalReceiver(SettingsNetworking.Sync.TYPE, (payload, context) -> JoinerySettings.received(payload));
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> ClientCells.unload(level, chunk.getPos()));
 

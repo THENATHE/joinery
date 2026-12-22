@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.registry.RegistryEntryAddedCallback;
+import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -55,6 +57,18 @@ public final class Shapes implements ModInitializer {
                 .build());
         CopperShapes.register();
         ShapeNetworking.register();
+        // By now every mod has said how its blocks burn.
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> copyFlammability());
+    }
+
+    private static void copyFlammability() {
+        FlammableBlockRegistry flammable = FlammableBlockRegistry.getDefaultInstance();
+        for (ShapeBlock shape : GENERATED) {
+            FlammableBlockRegistry.Entry source = flammable.get(shape.source());
+            if (source != null && source.getBurnOdds() > 0) {
+                flammable.add(shape, source);
+            }
+        }
     }
 
     private static void generateFor(Identifier id, Block block) {
@@ -69,7 +83,10 @@ public final class Shapes implements ModInitializer {
 
     private static void generate(ShapeKind kind, Identifier sourceId, Block source) {
         Identifier id = id(kind.id() + "/" + sourceId.getNamespace() + "/" + sourceId.getPath());
+        // The source may look at properties of its own here, such as which half a slab is, that the shape doesn't have.
+        int light = source.defaultBlockState().getLightEmission();
         BlockBehaviour.Properties properties = BlockBehaviour.Properties.ofFullCopy(source)
+                .mapColor(source.defaultMapColor()).lightLevel(state -> light)
                 .setId(ResourceKey.create(Registries.BLOCK, id));
         ShapeBlock block = createShape(kind, source, properties);
         Registry.register(BuiltInRegistries.BLOCK, id, block);

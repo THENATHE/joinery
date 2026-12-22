@@ -45,13 +45,14 @@ public final class MountNetworking {
         ServerLevel level = player.level();
         ItemStack stack = player.getItemInHand(request.hand());
         BlockHitResult hit = request.hit();
-        if (!STEPS.contains(request.step()) || !BuildRights.mayChange(player, hit.getBlockPos())
+        if (!STEPS.contains(request.step()) || !BuildRights.mayUse(player, hit)
                 || !stack.isItemEnabled(level.enabledFeatures())) {
             return;
         }
         MountPlan plan = MountPlan.find(level, player, stack, hit, request.step());
         if (plan == null || !BuildRights.mayChange(player, plan.pos())
-                || !player.mayUseItemAt(plan.pos(), hit.getDirection(), stack)) {
+                || !player.mayUseItemAt(plan.pos(), hit.getDirection(), stack)
+                || !BuildRights.isAllowed(player, request.hand(), hit)) {
             return;
         }
         HangingEntity entity = plan.create(level, stack, player);
@@ -59,6 +60,7 @@ public final class MountNetworking {
             entity.playPlacementSound();
             level.gameEvent(player, GameEvent.ENTITY_PLACE, entity.position());
             level.addFreshEntity(entity);
+            BuildRights.noteUse(player, hit.getBlockPos(), stack.copy());
             stack.consume(1, player);
         }
     }

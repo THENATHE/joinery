@@ -35,7 +35,7 @@ configurations {
 def game = sourceSets.main.compileClasspath
 sourceSets.shapes.compileClasspath += game
 sourceSets.cells.compileClasspath += game + sourceSets.shapes.output
-sourceSets.mounts.compileClasspath += game + sourceSets.shapes.output
+sourceSets.mounts.compileClasspath += game + sourceSets.shapes.output + sourceSets.cells.output
 sourceSets.client.compileClasspath += game + sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output
 sourceSets.clientqa.compileClasspath += game + sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output + sourceSets.client.output
 sourceSets.test.compileClasspath += sourceSets.shapes.output + sourceSets.cells.output + sourceSets.mounts.output

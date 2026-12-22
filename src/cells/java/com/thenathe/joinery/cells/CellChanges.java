@@ -4,17 +4,20 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -25,8 +28,9 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Every change to a shared cell. One piece is always the host, the real block in the world. Breaking another piece
- * first makes it the host, so the game's own mining, tools, sounds and drops apply to exactly that block.
+ * Every change to a shared cell. One piece is always the host, the real block in the world. A piece that is used
+ * becomes the host for that moment, so the game acts on exactly that block; one that is mined is taken out where it
+ * stands.
  */
 public final class CellChanges {
     private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS
@@ -52,7 +56,7 @@ public final class CellChanges {
     }
 
     /** Adds the planned piece and makes the largest piece the host. */
-    static void place(ServerLevel level, SharePlan plan) {
+    public static void place(ServerLevel level, SharePlan plan) {
         Cell cell = CellLevel.of(level).get(plan.pos());
         List<Piece> pieces = new ArrayList<>(cell == null ? List.of() : cell.parts());
         if (plan.host() != null) {
@@ -69,7 +73,7 @@ public final class CellChanges {
     }
 
     /** Makes one piece the host without telling the neighbours; nothing about the space looks different. */
-    public static void focus(Level level, BlockPos pos, Piece piece) {
+    private static void focus(Level level, BlockPos pos, Piece piece) {
         BlockState host = level.getBlockState(pos);
         Cell cell = CellLevel.of(level).get(pos);
         if (cell == null) {
@@ -84,8 +88,8 @@ public final class CellChanges {
         }
     }
 
-    /** Puts the largest piece back as host, after mining one was given up. */
-    public static void settle(Level level, BlockPos pos) {
+    /** Puts the piece that suits best back as host. */
+    private static void settle(Level level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
         if (cell != null) {
             List<Piece> before = cell.pieces(level.getBlockState(pos));
@@ -116,6 +120,11 @@ public final class CellChanges {
         BlockPos pos = context.getClickedPos();
         if (!Cells.missesHost(level, pos, context.getClickLocation())) {
             return use.get();
+        }
+        BlockState host = level.getBlockState(pos);
+        if (!Sharing.canShare(host) && !Sharing.mustBeHost(host) && !Sharing.isTorch(host) && !Mini.isPort(host)) {
+            // A bed or door is never taken out of the world, and what lies under it is a carpet.
+            return InteractionResult.PASS;
         }
         focus(level, pos, Cells.pieceAt(level, pos, context.getClickLocation()));
         try {
@@ -162,7 +171,7 @@ public final class CellChanges {
         Piece host = cell.host(hostState);
         List<Piece> parts = new ArrayList<>(cell.parts());
         parts.replaceAll(part -> swaps.getOrDefault(part, part));
-        Cell changed = new Cell(host.dx(), host.dy(), host.dz(), parts);
+        Cell changed = new Cell(host.dx(), host.dy(), host.dz(), parts, cell.isWet());
         store.put(pos.asLong(), changed);
         CellStorage.save(level, pos);
         CellNetworking.sendUpdate(level, pos, hostState, changed);
@@ -176,17 +185,9 @@ public final class CellChanges {
             SharedTorches.tick(level, pos, type);
             return false;
         }
-        if (cell == null || level.getBlockState(pos).is(type)) {
-            return false;
-        }
-        for (Piece part : cell.parts()) {
-            if (part.state().is(type)) {
-                actOnPiece(level, pos, part, () -> {
-                    level.getBlockState(pos).tick(level, pos, level.getRandom());
-                    return null;
-                });
-                return true;
-            }
+        if (cell != null && type instanceof ButtonBlock) {
+            ButtonWaits.tick(level, pos, type);
+            return true;
         }
         return false;
     }
@@ -217,23 +218,82 @@ public final class CellChanges {
         // The small piece that was mined was the block in the world; the port it leaves behind tells of it.
         boolean hadSmallRedstone = cell.parts().stream().anyMatch(part -> Mini.is(part) || Mini.isPort(part.state()));
         if (now.liquid()) {
-            // Water washes small redstone away as it does the full-size kind.
-            Predicate<Piece> washesAway = piece -> Mini.is(piece) || Sharing.isTorch(piece.state());
-            standing.removeIf(washesAway);
-            cell.parts().stream().filter(washesAway).forEach(falling::add);
+            falling.addAll(takeWashedAway(standing));
         }
         falling.addAll(takeUnsupported(level, pos, standing));
-        standing = new ArrayList<>(Mini.withPort(standing));
-        if (standing.isEmpty()) {
+        if (Mini.withPort(standing).isEmpty()) {
             forget(level, pos);
         } else {
             write(level, pos, standing, null, Block.UPDATE_ALL);
         }
-        if (level instanceof ServerLevel) {
-            falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
-            signalsLost(level, pos, falling);
-        }
+        drop(level, pos, falling);
+        signalsLost(level, pos, falling);
         redstoneChanged(level, pos, hadSmallRedstone, true);
+    }
+
+    /**
+     * Takes one piece out of a space, as a player who has mined it does; its own drops are the caller's. What it held
+     * drops, and the rest stays. The block in the world changes straight into the next one, so nothing beside the
+     * space, such as the other half of a bed in it, ever finds the place empty.
+     */
+    public static void removePiece(Level level, BlockPos pos, Piece piece) {
+        Cell cell = CellLevel.of(level).get(pos);
+        List<Piece> standing = new ArrayList<>(cell.pieces(level.getBlockState(pos)));
+        boolean hadSmallRedstone = Mini.hasAny(standing);
+        standing.remove(piece);
+        List<Piece> falling = new ArrayList<>();
+        if (isWet(level, pos) && standing.stream().noneMatch(other -> other.state().hasProperty(BlockStateProperties.WATERLOGGED))) {
+            // The piece that held the water is gone.
+            falling.addAll(takeWashedAway(standing));
+        }
+        falling.addAll(takeUnsupported(level, pos, standing));
+        write(level, pos, standing, null, Block.UPDATE_ALL);
+        drop(level, pos, falling);
+        falling.add(piece);
+        signalsLost(level, pos, falling);
+        redstoneChanged(level, pos, hadSmallRedstone, true);
+    }
+
+    /** An explosion reaches a space. When its host doesn't stand it, nothing else in there does. */
+    public static void explode(ServerLevel level, BlockPos pos, Explosion explosion, BiConsumer<ItemStack, BlockPos> drops, Runnable host) {
+        CellStore store = CellLevel.of(level);
+        Cell cell = store.get(pos);
+        if (cell == null || explosion.getBlockInteraction() == Explosion.BlockInteraction.TRIGGER_BLOCK) {
+            host.run();
+            return;
+        }
+        store.put(pos.asLong(), null);
+        host.run();
+        if (!level.getBlockState(pos).isAir()) {
+            store.put(pos.asLong(), cell);
+            return;
+        }
+        cell.parts().forEach(part -> part.state().onExplosionHit(level, pos, explosion, drops));
+        forget(level, pos);
+        signalsLost(level, pos, cell.parts());
+        redstoneChanged(level, pos, Mini.hasAny(cell.parts()), true);
+    }
+
+    /** Full-size dust that isn't the block in the world is no wire. Mining that never ended could leave it so. */
+    static void freeDust(ServerLevel level, BlockPos pos) {
+        Cell cell = CellLevel.of(level).get(pos);
+        if (cell != null && cell.parts().stream().anyMatch(part -> Sharing.mustBeHost(part.state()) && !Mini.is(part))
+                && !Mini.isPort(level.getBlockState(pos))) {
+            write(level, pos, cell.pieces(level.getBlockState(pos)), null, Block.UPDATE_ALL);
+        }
+    }
+
+    private static void drop(Level level, BlockPos pos, List<Piece> pieces) {
+        if (level instanceof ServerLevel) {
+            pieces.forEach(piece -> Block.dropResources(piece.state(), level, pos));
+        }
+    }
+
+    /** Takes out what water carries off. It does that to small redstone as to the full-size kind. */
+    private static List<Piece> takeWashedAway(List<Piece> standing) {
+        List<Piece> washedAway = standing.stream().filter(piece -> Mini.is(piece) || Sharing.isTorch(piece.state())).toList();
+        standing.removeAll(washedAway);
+        return washedAway;
     }
 
     /** Takes out every piece that has nothing to stand on, also those that stood on one of the others. */
@@ -263,6 +323,10 @@ public final class CellChanges {
         if (cell == null) {
             return;
         }
+        if (level.getBlockState(pos).isAir()) {
+            hostRemoved(level, pos);
+            return;
+        }
         List<Piece> standing = new ArrayList<>(cell.pieces(level.getBlockState(pos)));
         List<Piece> falling = takeUnsupported(level, pos, standing);
         if (falling.isEmpty()) {
@@ -270,14 +334,14 @@ public final class CellChanges {
         }
         boolean hadSmallRedstone = Mini.hasAny(cell.parts());
         write(level, pos, standing, null, Block.UPDATE_ALL);
-        falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
+        drop(level, pos, falling);
         signalsLost(level, pos, falling);
         redstoneChanged(level, pos, hadSmallRedstone, true);
     }
 
     /** A lever or torch that fell was powering what is around the space, and what is around the block it was on. */
     private static void signalsLost(Level level, BlockPos pos, List<Piece> fallen) {
-        if (fallen.stream().anyMatch(piece -> piece.state().isSignalSource())) {
+        if (level instanceof ServerLevel && fallen.stream().anyMatch(piece -> piece.state().isSignalSource())) {
             tellFarAround(level, pos, level.getBlockState(pos).getBlock());
         }
     }
@@ -310,11 +374,18 @@ public final class CellChanges {
                 .thenComparingInt(piece -> Sharing.mustBeHost(piece.state()) ? 1 : 0)
                 // A block that does something only goes on doing it as the block in the world.
                 .thenComparingInt(piece -> Sharing.canShare(piece.state()) ? 0 : 1)
+                // The game only looks for a fence that reaches into the space above where the block in the world does.
+                .thenComparingInt(piece -> isTall(piece) ? 1 : 0)
                 .thenComparingInt(piece -> Sharing.LIGHT_FROM_HOST_ONLY ? piece.state().getLightEmission() : 0)
                 .thenComparingInt(piece -> piece.dy() == 0 ? 1 : 0)
                 .thenComparingDouble(piece -> volume(piece.collision()))
                 // Equal pieces keep their order, so the host doesn't change back and forth.
                 .thenComparingInt(piece -> -pieces.indexOf(piece))).orElseThrow();
+    }
+
+    private static boolean isTall(Piece piece) {
+        VoxelShape collision = piece.collision();
+        return !collision.isEmpty() && collision.max(Direction.Axis.Y) > 1;
     }
 
     private static double volume(VoxelShape shape) {
@@ -324,16 +395,24 @@ public final class CellChanges {
     /** Writes a space from its pieces. With no host named, the piece that suits best becomes it. */
     private static void write(Level level, BlockPos pos, List<Piece> pieces, Piece chosenHost, int flags) {
         pieces = Mini.withPort(pieces);
+        boolean water = isWet(level, pos);
         if (pieces.isEmpty()) {
-            apply(level, pos, Blocks.AIR.defaultBlockState(), null, flags);
+            apply(level, pos, (water ? Blocks.WATER : Blocks.AIR).defaultBlockState(), null, flags);
             return;
         }
         Piece host = chosenHost != null ? chosenHost : bestHost(pieces);
-        boolean water = level.getFluidState(pos).isSourceOfType(Fluids.WATER);
+        // Dust can't stand in open water, but a slab under water stays so while a lever beside it is the host.
+        boolean hidden = water && !host.state().hasProperty(BlockStateProperties.WATERLOGGED) && !level.getBlockState(pos).liquid();
         List<Piece> parts = new ArrayList<>(pieces);
         parts.remove(host);
         parts.replaceAll(part -> part.withState(withWater(part.state(), false)));
-        apply(level, pos, withWater(host.state(), water), new Cell(host.dx(), host.dy(), host.dz(), parts), flags);
+        apply(level, pos, withWater(host.state(), water), new Cell(host.dx(), host.dy(), host.dz(), parts, hidden), flags);
+    }
+
+    /** Whether there is water in a space, also when the block in the world can't hold it right now. */
+    private static boolean isWet(Level level, BlockPos pos) {
+        Cell cell = CellLevel.of(level).get(pos);
+        return cell != null && cell.isWet() || level.getFluidState(pos).isSourceOfType(Fluids.WATER);
     }
 
     private static BlockState withWater(BlockState state, boolean water) {
@@ -349,31 +428,49 @@ public final class CellChanges {
         CellStore store = CellLevel.of(level);
         store.put(pos.asLong(), cell);
         if (level.getBlockState(pos) != host) {
-            store.changing = true;
+            long before = store.changing;
+            store.changing = pos.asLong();
             try {
                 level.setBlock(pos, host, flags);
             } finally {
-                store.changing = false;
+                store.changing = before;
+            }
+            boolean lost = cell != null && store.get(pos) == cell && !fillsSamePlace(host, level.getBlockState(pos));
+            if (lost && level instanceof ServerLevel serverLevel) {
+                // A neighbour that heard of the change has already taken the block away again.
+                Cells.orphan(serverLevel, pos);
             }
         } else if ((flags & Block.UPDATE_NEIGHBORS) != 0) {
-            // The same block moved within its space: a fence beside it may have to let go of it.
+            // The host is the same, but what is beside the space may have to let go of a piece that went.
             host.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+            level.updateNeighborsAt(pos, host.getBlock());
         }
         level.getChunkSource().getLightEngine().checkBlock(pos);
         if (level instanceof ServerLevel serverLevel) {
+            if (cell == null || (flags & Block.UPDATE_NEIGHBORS) != 0) {
+                for (Direction side : Direction.values()) {
+                    Cells.disturb(serverLevel, pos.relative(side));
+                }
+            }
             CellStorage.save(serverLevel, pos);
             CellNetworking.sendUpdate(serverLevel, pos, host, store.get(pos));
+        } else {
+            // The space may look different though the block in the world is the same.
+            level.sendBlockUpdated(pos, host, host, Block.UPDATE_IMMEDIATE);
         }
     }
 
     /** Called for each block change the server makes. Returns true when a cell there has lost its host. */
     static boolean losesHost(CellStore store, BlockPos pos, BlockState before, BlockState after) {
-        return !store.changing && before != null && !before.is(after.getBlock()) && store.get(pos) != null
+        return store.changing != pos.asLong() && before != null && !before.is(after.getBlock()) && store.get(pos) != null
                 && !fillsSamePlace(before, after);
     }
 
     /** Copper that ages or is waxed is another block, but the space it is in stays as it was. */
     private static boolean fillsSamePlace(BlockState before, BlockState after) {
+        if (before.is(after.getBlock())) {
+            return true;
+        }
         return (Sharing.canShare(after) || Sharing.canBeCovered(after)) && !Shapes.joinIsNotEmpty(new Piece(before, 0, 0, 0).outline(),
                 new Piece(after, 0, 0, 0).outline(), BooleanOp.NOT_SAME);
     }

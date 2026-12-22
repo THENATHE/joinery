@@ -1,6 +1,8 @@
 package com.thenathe.joinery.cells.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellChanges;
 import com.thenathe.joinery.cells.CellLevel;
@@ -8,17 +10,21 @@ import com.thenathe.joinery.cells.CellSignals;
 import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.cells.CopperParts;
 import com.thenathe.joinery.cells.Posts;
+import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -62,6 +68,25 @@ abstract class BlockStateBaseMixin {
         Cell cell = CellLevel.find(level, pos);
         if (cell != null) {
             callback.setReturnValue(cell.collision(asState(), level, pos));
+        }
+    }
+
+    @Inject(method = "getBlockSupportShape", at = @At("HEAD"), cancellable = true)
+    private void joinery$sharedSupport(BlockGetter level, BlockPos pos, CallbackInfoReturnable<VoxelShape> callback) {
+        Cell cell = CellLevel.find(level, pos);
+        if (cell != null) {
+            callback.setReturnValue(cell.support(asState()));
+        }
+    }
+
+    /** The game remembers this for each block, so it would only ever answer for the block in the world. */
+    @Inject(method = "isFaceSturdy(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;Lnet/minecraft/world/level/block/SupportType;)Z",
+            at = @At("HEAD"), cancellable = true)
+    private void joinery$sharedSturdiness(BlockGetter level, BlockPos pos, Direction direction, SupportType type,
+            CallbackInfoReturnable<Boolean> callback) {
+        Cell cell = CellLevel.find(level, pos);
+        if (cell != null) {
+            callback.setReturnValue(cell.isSturdy(asState(), level, pos, direction, type));
         }
     }
 
@@ -123,10 +148,17 @@ abstract class BlockStateBaseMixin {
         return cell != null && cell.host(asState()).dy() != 0;
     }
 
+    /** An explosion that takes the block in the world takes everything in its space, each piece with its own drops. */
+    @WrapMethod(method = "onExplosionHit")
+    private void joinery$blowUpSpace(ServerLevel level, BlockPos pos, Explosion explosion, BiConsumer<ItemStack, BlockPos> drops,
+            Operation<Void> original) {
+        CellChanges.explode(level, pos, explosion, drops, () -> original.call(level, pos, explosion, drops));
+    }
+
     @Inject(method = "handleNeighborChanged", at = @At("HEAD"))
     private void joinery$piecesMayHaveLostFooting(Level level, BlockPos pos, Block block, Orientation orientation, boolean movedByPiston,
             CallbackInfo callback) {
-        Cells.onNeighbourChanged(level, pos);
+        Cells.onNeighbourChanged(level, pos, block);
     }
 
     @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)

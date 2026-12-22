@@ -8,6 +8,7 @@ import java.util.Optional;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.advancements.triggers.CriteriaTriggers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -15,12 +16,11 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.BlockHitResult;
 
 public final class CellNetworking {
@@ -91,7 +91,20 @@ public final class CellNetworking {
         }
     }
 
+    /** Another player is mining this piece of a shared space, so the cracks are drawn on it. */
+    public record Mining(int player, BlockPos pos, Piece piece) implements CustomPacketPayload {
+        public static final Type<Mining> TYPE = new Type<>(Shapes.id("mining"));
+        static final StreamCodec<RegistryFriendlyByteBuf, Mining> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Mining::player, BlockPos.STREAM_CODEC, Mining::pos, Piece.STREAM_CODEC, Mining::piece, Mining::new);
+
+        @Override
+        public Type<Mining> type() {
+            return TYPE;
+        }
+    }
+
     static void register() {
+        PayloadTypeRegistry.clientboundPlay().register(Mining.TYPE, Mining.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Update.TYPE, Update.CODEC);
         PayloadTypeRegistry.clientboundPlay().registerLarge(ChunkCells.TYPE, ChunkCells.CODEC, MAX_CHUNK_BYTES);
         PayloadTypeRegistry.serverboundPlay().register(Place.TYPE, Place.CODEC);
@@ -99,8 +112,9 @@ public final class CellNetworking {
         ServerPlayNetworking.registerGlobalReceiver(Place.TYPE, (payload, context) ->
                 place(context.player(), payload.hand(), payload.hit(), payload.auto(), payload.smallRedstone()));
         ServerPlayNetworking.registerGlobalReceiver(Focus.TYPE, (payload, context) -> {
-            if (BuildRights.mayChange(context.player(), payload.pos())) {
-                CellChanges.focus(context.player().level(), payload.pos(), payload.piece());
+            // A client that names a block this server doesn't know sends a piece without one.
+            if (payload.piece().state() != null && BuildRights.mayChange(context.player(), payload.pos())) {
+                mine(context.player(), payload.pos(), payload.piece());
             }
         });
     }
@@ -108,20 +122,37 @@ public final class CellNetworking {
     private static void place(ServerPlayer player, InteractionHand hand, BlockHitResult hit, boolean auto, boolean smallRedstone) {
         ServerLevel level = player.level();
         ItemStack stack = player.getItemInHand(hand);
-        if (!BuildRights.mayChange(player, hit.getBlockPos()) || !stack.isItemEnabled(level.enabledFeatures())) {
+        if (!BuildRights.mayUse(player, hit) || !stack.isItemEnabled(level.enabledFeatures())
+                || !BuildRights.mayChange(player, SharePlan.targetOf(hit))) {
             return;
         }
         SharePlan plan = SharePlan.find(level, player, hand, stack, hit, auto, smallRedstone);
-        if (plan == null || !BuildRights.mayChange(player, plan.pos())) {
+        if (plan == null || !BuildRights.mayChange(player, plan.pos()) || !BuildRights.isAllowed(player, hand, hit)) {
             return;
         }
-        CellChanges.place(level, plan);
-        BlockState placed = plan.piece().state();
-        var sounds = placed.getSounds(level);
-        sounds.placeSound().ifPresent(sound -> level.playSound(null, plan.pos(), sound, SoundSource.BLOCKS,
-                (sounds.volume() + 1) / 2, sounds.pitch() * 0.8f));
-        level.gameEvent(GameEvent.BLOCK_PLACE, plan.pos(), GameEvent.Context.of(player, placed));
-        stack.consume(1, player);
+        ItemStack used = stack.copy();
+        if (((BlockItem) stack.getItem()).place(new SharedPlacement(player, hand, stack, hit, plan)).consumesAction()) {
+            CriteriaTriggers.PLACED_BLOCK.trigger(player, plan.pos(), used);
+            BuildRights.noteUse(player, hit.getBlockPos(), used);
+        }
+    }
+
+    private static void mine(ServerPlayer player, BlockPos pos, Piece piece) {
+        PieceMiner.of(player).joinery$mine(pos, piece);
+        Mining mining = new Mining(player.getId(), pos, piece);
+        for (ServerPlayer other : PlayerLookup.tracking(player.level(), pos)) {
+            if (other != player && ServerPlayNetworking.canSend(other, Mining.TYPE)) {
+                ServerPlayNetworking.send(other, mining);
+            }
+        }
+    }
+
+    /** Shows one player a shared space as it is, after something they did to it was refused. */
+    public static void sendSpace(ServerPlayer player, BlockPos pos) {
+        Cell cell = CellLevel.of(player.level()).get(pos);
+        if (cell != null) {
+            ServerPlayNetworking.send(player, new Update(pos.immutable(), player.level().getBlockState(pos), Optional.of(cell)));
+        }
     }
 
     static void sendUpdate(ServerLevel level, BlockPos pos, BlockState host, Cell cell) {

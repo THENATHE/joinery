@@ -18,29 +18,36 @@ import com.thenathe.joinery.config.ServerSettings;
 import com.thenathe.joinery.mounts.Mount;
 import com.thenathe.joinery.mounts.Mounts;
 import com.thenathe.joinery.mounts.PaintingSize;
+import com.thenathe.joinery.shapes.BuildRights;
 import com.thenathe.joinery.shapes.ShapeBoxes;
 import com.thenathe.joinery.shapes.ShapeData;
 import com.thenathe.joinery.shapes.ShapeKind;
 import com.thenathe.joinery.shapes.ShapeNames;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -93,6 +100,76 @@ class JoineryTest {
         Cell loaded = Cell.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
         BlockState host = Blocks.FLOWER_POT.defaultBlockState();
         assertEquals(cell.pieces(host), loaded.pieces(host));
+    }
+
+    @Test
+    void waterThatHasNoRoomIsSavedAndOldSpacesLoadWithoutIt() {
+        List<Piece> parts = List.of(new Piece(Blocks.OAK_SLAB.defaultBlockState(), 0, 0, 0));
+        var wet = Cell.CODEC.encodeStart(JsonOps.INSTANCE, new Cell(0, 0, 0, parts, true)).getOrThrow().getAsJsonObject();
+        assertTrue(wet.get("wet").getAsBoolean());
+        var dry = Cell.CODEC.encodeStart(JsonOps.INSTANCE, new Cell(0, 0, 0, parts)).getOrThrow().getAsJsonObject();
+        assertFalse(dry.has("wet"));
+        BlockState host = Blocks.LEVER.defaultBlockState();
+        assertEquals(new Cell(0, 0, 0, parts).pieces(host), Cell.CODEC.parse(JsonOps.INSTANCE, dry).getOrThrow().pieces(host));
+    }
+
+    @Test
+    void piecesHoldWhatStandsOnThemWhicheverIsTheHost() {
+        BlockState top = Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+        BlockState dust = Blocks.REDSTONE_WIRE.defaultBlockState();
+        Cell underTop = new Cell(0, 0, 0, List.of(new Piece(top, 0, 0, 0)));
+        assertTrue(Block.isFaceFull(underTop.support(dust), Direction.UP));
+        assertFalse(Block.isFaceFull(underTop.support(dust), Direction.DOWN));
+        Cell twoSlabs = new Cell(0, 0, 0, List.of(new Piece(top, 0, 0, 0)));
+        assertTrue(Block.isFaceFull(twoSlabs.support(Blocks.STONE_SLAB.defaultBlockState()), Direction.NORTH));
+        assertTrue(new Cell(0, 0, 0, List.of(new Piece(Blocks.LANTERN.defaultBlockState(), 4, 0, 4))).support(dust).max(Direction.Axis.Y) < 1);
+    }
+
+    @Test
+    void aCarpetRunsThroughWhatStandsInIt() {
+        BlockState carpet = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("red_carpet")).defaultBlockState();
+        Piece lying = new Piece(carpet, 0, 0, 0);
+        BlockState fence = Blocks.LANTERN.defaultBlockState();
+        Cell cell = new Cell(0, 0, 0, List.of(lying));
+        assertTrue(cell.runsThroughAnotherPiece(fence, lying));
+        assertFalse(cell.runsThroughAnotherPiece(fence, cell.host(fence)));
+        assertFalse(cell.runsThroughAnotherPiece(Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP), lying));
+    }
+
+    @Test
+    void stringDoesSomethingAndCountsAsRedstone() {
+        assertFalse(Sharing.canShare(Blocks.TRIPWIRE.defaultBlockState()));
+        assertFalse(Sharing.canShare(Blocks.TRIPWIRE_HOOK.defaultBlockState()));
+        assertTrue(Sharing.isRedstone(Blocks.TRIPWIRE.defaultBlockState()));
+        assertTrue(Sharing.canShare(Blocks.POTTED_POPPY.defaultBlockState()));
+    }
+
+    @Test
+    void aClickHasToLandOnItsBlock() {
+        BlockPos pos = new BlockPos(5, -60, 5);
+        assertTrue(BuildRights.landsOnBlock(clickAt(pos, 5.5, -59, 5.5)));
+        assertTrue(BuildRights.landsOnBlock(clickAt(pos, 5, -59.5, 6)));
+        assertFalse(BuildRights.landsOnBlock(clickAt(pos, 4005.5, -59, 5.5)));
+        assertFalse(BuildRights.landsOnBlock(clickAt(pos, 5.5, Double.NaN, 5.5)));
+        assertFalse(BuildRights.landsOnBlock(clickAt(pos, 5.5, -59, Double.POSITIVE_INFINITY)));
+    }
+
+    private static BlockHitResult clickAt(BlockPos pos, double x, double y, double z) {
+        return new BlockHitResult(new Vec3(x, y, z), Direction.UP, pos, false);
+    }
+
+    @Test
+    void theStoreFindsTheCellsOfOneChunk() {
+        CellStore store = new CellStore();
+        Cell cell = new Cell(4, 0, 4, List.of());
+        for (BlockPos pos : List.of(new BlockPos(0, -60, 0), new BlockPos(15, 200, 15), new BlockPos(16, -60, 0), new BlockPos(-1, -60, -1))) {
+            store.put(pos.asLong(), cell);
+        }
+        List<BlockPos> found = new ArrayList<>();
+        store.forEachIn(new ChunkPos(0, 0), (pos, same) -> found.add(pos));
+        assertEquals(Set.of(new BlockPos(0, -60, 0), new BlockPos(15, 200, 15)), Set.copyOf(found));
+        store.forEachIn(new ChunkPos(-1, -1), (pos, same) -> found.add(pos));
+        assertEquals(3, found.size());
     }
 
     @Test

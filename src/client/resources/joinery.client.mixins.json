@@ -5,6 +5,7 @@
     "client": [
         "AbstractContainerScreenMixin",
         "ClientItemInfoLoaderMixin",
+        "ClientLevelMixin",
         "EntityInteractionMixin",
         "GuiMixin",
         "LevelExtractorMixin",
