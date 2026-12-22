@@ -4,8 +4,11 @@ import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.WeatheringCopper;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.gamerules.GameRules;
 
 /** Copper pieces age in a shared space too. The game only ticks the host, so the others get their ticks here. */
@@ -56,9 +59,14 @@ public final class CopperParts {
         }
     }
 
-    /** The random tick of a copper block that has copper pieces around it, which the game's own count would miss. */
+    /**
+     * The random tick of a copper block near spaces with copper pieces, which the game's own count would miss. False
+     * leaves the tick to the game: elsewhere, and for copper with rules of its own, such as a chest that is open.
+     */
     public static boolean tickBlock(ServerLevel level, BlockPos pos, BlockState state) {
-        if (!(state.getBlock() instanceof WeatheringCopper) || !CellLevel.of(level).hasCopperPieceNear(pos)) {
+        if (!(state.getBlock() instanceof WeatheringCopper) || state.getBlock() instanceof EntityBlock
+                || state.getOptionalValue(BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(DoubleBlockHalf.LOWER) != DoubleBlockHalf.LOWER
+                || !CellLevel.of(level).mayHaveCopperNear(pos)) {
             return false;
         }
         if (level.getRandom().nextFloat() < AGING_CHANCE) {

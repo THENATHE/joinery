@@ -14,6 +14,9 @@ public final class CellSignals {
     /** Set while a piece is asked, so the question doesn't come back here for the whole space. */
     private static final ThreadLocal<Boolean> ASKING_PIECE = ThreadLocal.withInitial(() -> false);
 
+    /** How far away a piece can be that powers dust: on the other side of a block beside it. */
+    static final int REACH = 2;
+
     private CellSignals() {}
 
     /** The strongest signal the other pieces give in a direction, or zero. */
@@ -62,7 +65,11 @@ public final class CellSignals {
      * and aren't dust, and so miss a lever beside a lantern, or a torch in the next piece of dust's space.
      */
     public static int intoDust(BlockGetter level, BlockPos dust) {
+        if (!(level instanceof CellLevel cells) || !cells.joinery$cells().mayHaveSignalsNear(dust)) {
+            return 0;
+        }
         int strongest = intoOwnSpace(level, dust);
+        BlockPos.MutableBlockPos beyond = new BlockPos.MutableBlockPos();
         for (Direction towards : Direction.values()) {
             BlockPos beside = dust.relative(towards);
             strongest = Math.max(strongest, ofParts(level, beside, towards, false));
@@ -70,7 +77,7 @@ public final class CellSignals {
                 if (strongest == 15) {
                     return strongest;
                 }
-                int through = ofParts(level, beside.relative(onward), onward, true);
+                int through = ofParts(level, beyond.setWithOffset(beside, onward), onward, true);
                 if (through > strongest && level.getBlockState(beside).isRedstoneConductor(level, beside)) {
                     strongest = through;
                 }
