@@ -23,14 +23,17 @@ import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LeverBlock;
-import net.minecraft.world.level.block.RedstoneWireBlock;
+import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.WeatheringCopper;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -69,10 +72,19 @@ public final class Sharing {
 
     /**
      * Redstone dust shares a space, but only as the block in the world: the game's wiring, and mods that replace it,
-     * find dust by looking at the world.
+     * find dust by looking at the world. A redstone torch does too, because it has to hear what happens around it.
      */
     public static boolean mustBeHost(BlockState state) {
-        return state.getBlock() instanceof RedstoneWireBlock;
+        return state.getBlock() instanceof RedstoneWireBlock || state.getBlock() instanceof RedstoneTorchBlock;
+    }
+
+    /**
+     * True for a piece that is held by the block beside or above its space, whatever it stands over: a lever or
+     * button on a wall or ceiling, a torch on a wall.
+     */
+    public static boolean hangsOnNeighbour(BlockState state) {
+        return state.getValueOrElse(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR) != AttachFace.FLOOR
+                || state.getBlock() instanceof WallTorchBlock;
     }
 
     /** Anything that gives or carries a redstone signal. One world rule keeps all of it out of shared spaces. */

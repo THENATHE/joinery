@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -66,6 +67,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
         } else {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
         }
+        if (host.state().getBlock() instanceof RedstoneWireBlock && !Mini.is(host)) {
+            emitStepsDown(host, shift, emitter, level, pos, random);
+        }
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
             random.setSeed(part.state().getSeed(pos));
@@ -78,6 +82,30 @@ final class SharedCellModel extends WrapperBlockStateModel {
             }
         }
         PostArms.emit(cell, state, emitter, level, pos, random);
+    }
+
+    /**
+     * Full-size dust lying on a slab is joined to dust beside its space that lies lower. The game draws both flat;
+     * the strip down the step between them is added here, by the higher of the two.
+     */
+    private static void emitStepsDown(Piece dust, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if (!dust.state().getValue(RedstoneWireBlock.PROPERTY_BY_DIRECTION.get(side)).isConnected()) {
+                continue;
+            }
+            BlockPos beside = pos.relative(side);
+            BlockState lower = level.getBlockState(beside);
+            if (!(lower.getBlock() instanceof RedstoneWireBlock)) {
+                continue;
+            }
+            Cell cell = ClientCells.get(beside);
+            Piece lying = cell == null ? new Piece(lower, 0, 0, 0) : cell.host(lower);
+            int rise = dust.dy() - lying.dy();
+            if (rise > 0 && !Mini.is(lying)) {
+                Risers.emit(lower, side.getOpposite(), (float) (side.getStepX() - shift.x), (float) (lying.dy() / 16.0 - shift.y),
+                        (float) (side.getStepZ() - shift.z), 1, rise / 16f, emitter, level, pos, random);
+            }
+        }
     }
 
     /** True for a carpet that runs under or through another piece of its space: stairs, a bed's feet, an end rod. */
@@ -116,17 +144,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
      */
     private static void emitSmall(Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
         BlockState look = piece.state();
-        MiniLinks.View view = new MiniLinks.View() {
-            @Override
-            public Cell cell(BlockPos at) {
-                return ClientCells.get(at);
-            }
-
-            @Override
-            public BlockState block(BlockPos at) {
-                return level.getBlockState(at);
-            }
-        };
+        MiniLinks.View view = ClientCells.view(level);
         if (Mini.isWire(piece)) {
             look = MiniLinks.drawn(view, pos, piece);
         }

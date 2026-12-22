@@ -22,13 +22,17 @@ Without a key held or switched on, clicks place blocks as they always have.
 ## What it does
 
 - **Shared spaces.** Small decorative blocks take a quarter, half or whole of a space. Each piece is mined on its own
-  and gives back what was placed. A piece that loses what it stands on drops. Fences and panes in the quarters of a space are
-  posts, four at most. Posts half a block apart share a rail, also from one space to the next, and an ordinary fence
-  beside them joins the posts on its side. Plants only stand on the ground they grow on. Blocks that do something, such as levers and
+  and gives back what was placed. A piece that loses what it stands on or hangs from drops, and the rest of the space
+  stays. Fences and panes in the quarters of a space are posts, four at most. Posts half a block apart share a rail,
+  also from one space to the next, and an ordinary fence beside them joins the posts on its side. The rails block the
+  way like the arms of any fence. Plants only stand on the ground they grow on. Blocks that do something, such as levers and
   chests, can't share yet.
-- **Redstone.** Levers and buttons share a space and go on working: click the one you look at. Redstone dust shares
-  a space too, on a slab or under and around other pieces, and stays ordinary dust to the game and to mods that speed
-  redstone up. A lever or button powers dust in its own space. A world rule turns all of this off.
+- **Redstone.** Levers and buttons share a space and go on working, on the floor, a wall or the ceiling: click the
+  one you look at. Redstone dust shares a space too, on a slab or under and around other pieces, and stays ordinary
+  dust to the game and to mods that speed redstone up. Dust on a slab runs down the step to dust beside it. A lever
+  or button powers dust in its own space. A redstone torch shares a space with decorative pieces and goes on working;
+  like dust it stays the block the world holds, so one space takes a torch or dust, not both. A world rule turns all
+  of this off.
 - **Small redstone.** With shared placing on, redstone dust, repeaters and comparators go into the quarter you aim
   at, at half size, on the floor or on a slab or carpet in the space. Small dust joins the small dust half a block
   away, in the same space or the next, and carries a signal fifteen blocks as usual: it loses one step of strength
@@ -69,13 +73,13 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 ## Known gaps
 
 - Pistons don't move shared spaces.
-- Redstone: torches and pressure plates can't share a space, and full-size repeaters and comparators can't either.
-  Full-size dust on a slab doesn't step down visibly to dust beside it.
+- Redstone: pressure plates and full-size repeaters and comparators can't share a space. A redstone torch can't
+  share with dust or small redstone, and there is no small torch that works with small lines.
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
-- A fence placed beside a space of corner posts afterwards may hold its arm the wrong way until something next to it changes.
-- The rails between corner posts are drawn only: they have no outline and don't block anything. Walls in quarters stand against each other without a rail.
+- Walls in quarters stand against each other without a rail.
 - With ScalableLux or Starlight on the client only, and not on the server, a lantern that shares with a larger block may give no light. In a space with small redstone it does.
-- The always-on ghost has no outline for paintings hung the ordinary way.
+- The always-on ghost outlines a painting hung the ordinary way at its size when you picked one. Left on Auto it
+  outlines the face you click, because the game only picks the painting when it is hung.
 - Not built: real snow in shared spaces, fences passing through slabs, Iris support.
 
 ## For other mods

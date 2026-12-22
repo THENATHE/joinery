@@ -10,7 +10,10 @@ import com.google.gson.JsonParseException;
 import com.mojang.serialization.JsonOps;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellStore;
+import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.cells.Posts;
+import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.config.ServerSettings;
 import com.thenathe.joinery.mounts.Mount;
 import com.thenathe.joinery.mounts.Mounts;
@@ -35,6 +38,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
@@ -167,5 +172,65 @@ class JoineryTest {
                 new PaintingSize(1, 1)));
         sizes.sort(PaintingSize.LARGEST_FIRST);
         assertEquals(List.of(new PaintingSize(4, 4), new PaintingSize(2, 1), new PaintingSize(1, 2), new PaintingSize(1, 1)), sizes);
+    }
+
+    @Test
+    void railsBetweenPostsCanBeAimedAtAndBlockTheWay() {
+        BlockState fence = Blocks.OAK_FENCE.defaultBlockState();
+        Piece west = new Piece(fence, -4, 0, -4);
+        Piece east = new Piece(fence, 4, 0, -4);
+        Cell cell = new Cell(-4, 0, -4, List.of(east));
+        BlockPos pos = new BlockPos(0, 64, 0);
+        // The next space to the east has a post on its near side in the same row, and nothing else is around.
+        Cell next = new Cell(-4, 0, -4, List.of());
+        MiniLinks.View view = new MiniLinks.View() {
+            @Override
+            public Cell cell(BlockPos at) {
+                return at.equals(pos) ? cell : at.equals(pos.east()) ? next : null;
+            }
+
+            @Override
+            public BlockState block(BlockPos at) {
+                return at.equals(pos) || at.equals(pos.east()) ? fence : Blocks.AIR.defaultBlockState();
+            }
+        };
+        assertEquals(List.of(west, east), Posts.in(cell, fence));
+
+        var outline = Posts.rails(view, pos, cell, fence, false);
+        var collision = Posts.rails(view, pos, cell, fence, true);
+        // Between the two posts of the space, and from the east post on to the edge of the space.
+        assertTrue(contains(outline, 0.5, 0.8, 0.25));
+        assertTrue(contains(outline, 0.95, 0.8, 0.25));
+        // No rail to the west, where no post follows, and none in the other row.
+        assertFalse(contains(outline, 0.05, 0.8, 0.25));
+        assertFalse(contains(outline, 0.5, 0.8, 0.75));
+        // A fence can't be jumped: its rails block the way a block and a half up, and never reach out of the space.
+        assertTrue(contains(collision, 0.5, 1.4, 0.25));
+        assertEquals(1.0, collision.bounds().maxX, 1.0E-6);
+        assertEquals(1.5, collision.bounds().maxY, 1.0E-6);
+    }
+
+    private static boolean contains(net.minecraft.world.phys.shapes.VoxelShape shape, double x, double y, double z) {
+        return shape.toAabbs().stream().anyMatch(box -> box.contains(x, y, z));
+    }
+
+    @Test
+    void redstoneThatNeedsTheWorldStaysTheBlockInTheWorld() {
+        assertTrue(Sharing.mustBeHost(Blocks.REDSTONE_WIRE.defaultBlockState()));
+        assertTrue(Sharing.mustBeHost(Blocks.REDSTONE_TORCH.defaultBlockState()));
+        assertTrue(Sharing.mustBeHost(Blocks.REDSTONE_WALL_TORCH.defaultBlockState()));
+        assertFalse(Sharing.mustBeHost(Blocks.LEVER.defaultBlockState()));
+        assertFalse(Sharing.mustBeHost(Blocks.TORCH.defaultBlockState()));
+    }
+
+    @Test
+    void aPieceOnAWallHangsOnTheBlockBesideItsSpace() {
+        BlockState lever = Blocks.LEVER.defaultBlockState();
+        assertFalse(Sharing.hangsOnNeighbour(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)));
+        assertTrue(Sharing.hangsOnNeighbour(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL)));
+        assertTrue(Sharing.hangsOnNeighbour(Blocks.STONE_BUTTON.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.CEILING)));
+        assertTrue(Sharing.hangsOnNeighbour(Blocks.WALL_TORCH.defaultBlockState()));
+        assertFalse(Sharing.hangsOnNeighbour(Blocks.TORCH.defaultBlockState()));
+        assertFalse(Sharing.hangsOnNeighbour(Blocks.LANTERN.defaultBlockState()));
     }
 }

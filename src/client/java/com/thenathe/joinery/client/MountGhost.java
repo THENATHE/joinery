@@ -7,7 +7,16 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
+import java.util.List;
+import com.thenathe.joinery.mounts.PaintingSize;
+import com.thenathe.joinery.mounts.PaintingSizes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.decoration.painting.Painting;
+import net.minecraft.world.entity.decoration.painting.PaintingVariant;
+import net.minecraft.world.level.Level;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -57,26 +66,58 @@ public final class MountGhost {
                 return;
             }
             ItemStack stack = client.player.getItemInHand(hand);
-            boolean frame = stack.is(Items.ITEM_FRAME) || stack.is(Items.GLOW_ITEM_FRAME);
-            if (frame && ClientConfig.get().ghostMounts == GhostWhen.ALWAYS && !JoineryClient.isSharing()
-                    && hit.getType() == HitResult.Type.BLOCK) {
-                outline = ordinaryFrame(hit);
+            boolean ordinary = ClientConfig.get().ghostMounts == GhostWhen.ALWAYS && !JoineryClient.isSharing()
+                    && hit.getType() == HitResult.Type.BLOCK;
+            if (ordinary && (stack.is(Items.ITEM_FRAME) || stack.is(Items.GLOW_ITEM_FRAME))) {
+                outline = onFace(hit, FRAME_WIDTH);
+                return;
+            }
+            if (ordinary && stack.is(Items.PAINTING)) {
+                outline = ordinaryPainting(client.player, stack, hit);
                 return;
             }
         }
     }
 
-    /**
-     * Where an ordinary click hangs a frame: in the middle of the face that was clicked. A painting has no such
-     * outline, because the game picks its size at random when it is hung.
-     */
-    private static AABB ordinaryFrame(BlockHitResult hit) {
+    /** A thin square in the middle of the face that was clicked, which is where an ordinary click hangs a frame. */
+    private static AABB onFace(BlockHitResult hit, double width) {
         Direction face = hit.getDirection();
         Vec3 middle = Vec3.atCenterOf(hit.getBlockPos()).add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.5 + FRAME_DEPTH / 2));
-        double x = face.getAxis() == Direction.Axis.X ? FRAME_DEPTH / 2 : FRAME_WIDTH / 2;
-        double y = face.getAxis() == Direction.Axis.Y ? FRAME_DEPTH / 2 : FRAME_WIDTH / 2;
-        double z = face.getAxis() == Direction.Axis.Z ? FRAME_DEPTH / 2 : FRAME_WIDTH / 2;
+        double x = face.getAxis() == Direction.Axis.X ? FRAME_DEPTH / 2 : width / 2;
+        double y = face.getAxis() == Direction.Axis.Y ? FRAME_DEPTH / 2 : width / 2;
+        double z = face.getAxis() == Direction.Axis.Z ? FRAME_DEPTH / 2 : width / 2;
         return new AABB(middle.x - x, middle.y - y, middle.z - z, middle.x + x, middle.y + y, middle.z + z);
+    }
+
+    /**
+     * Where an ordinary click hangs a painting. With a size picked, or a painting that names its picture, that is
+     * where a painting of that size goes. Left to the game, the size is only chosen on the server when the painting
+     * is hung, so the face that was clicked is outlined instead.
+     */
+    private static AABB ordinaryPainting(LocalPlayer player, ItemStack stack, BlockHitResult hit) {
+        Direction face = hit.getDirection();
+        if (face.getAxis().isVertical()) {
+            return null;
+        }
+        Level level = player.level();
+        Holder<PaintingVariant> named = stack.get(DataComponents.PAINTING_VARIANT);
+        PaintingSize size = named != null ? PaintingSize.of(named) : PaintingSizes.chosen(player);
+        if (size == null) {
+            return onFace(hit, 1);
+        }
+        BlockPos pos = hit.getBlockPos().relative(face);
+        for (Holder<PaintingVariant> variant : named != null ? List.of(named) : PaintingSize.placeable(level)) {
+            if (size.matches(variant)) {
+                Painting painting = new Painting(level, pos, face, variant);
+                return painting.canBePlaced() ? painting.getBoundingBox() : null;
+            }
+        }
+        return null;
+    }
+
+    /** The outline as it was last worked out, or null when there is none. */
+    public static AABB outline() {
+        return outline;
     }
 
     static void submit(LevelSubmitContext context) {

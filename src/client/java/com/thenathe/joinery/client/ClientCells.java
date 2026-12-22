@@ -4,9 +4,11 @@ import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellNetworking;
 import com.thenathe.joinery.cells.CellStore;
+import com.thenathe.joinery.cells.MiniLinks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -19,6 +21,21 @@ final class ClientCells {
     static Cell get(BlockPos pos) {
         ClientLevel level = Minecraft.getInstance().level;
         return level == null ? null : CellLevel.of(level).get(pos);
+    }
+
+    /** The cells and blocks around a block that is being drawn. */
+    static MiniLinks.View view(BlockGetter level) {
+        return new MiniLinks.View() {
+            @Override
+            public Cell cell(BlockPos pos) {
+                return get(pos);
+            }
+
+            @Override
+            public BlockState block(BlockPos pos) {
+                return level.getBlockState(pos);
+            }
+        };
     }
 
     static void update(CellNetworking.Update update) {

@@ -5,9 +5,11 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.thenathe.joinery.config.ServerSettings;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -45,7 +47,12 @@ public final class Cell {
         this.parts = List.copyOf(parts);
     }
 
-    private record Geometry(BlockState host, VoxelShape outline, VoxelShape collision) {}
+    private volatile Railed railed;
+
+    private record Geometry(BlockState host, VoxelShape outline, VoxelShape collision, boolean hasPosts) {}
+
+    /** The shape of a space with the rails of its posts, which also depend on what is beside the space. */
+    private record Railed(BlockState host, List<Object> around, VoxelShape outline, VoxelShape collision) {}
 
     public List<Piece> parts() {
         return parts;
@@ -85,8 +92,32 @@ public final class Cell {
                 outline = Shapes.or(outline, piece.outline());
                 collision = Shapes.or(collision, piece.collision());
             }
-            known = new Geometry(host, outline, collision);
+            known = new Geometry(host, outline, collision, !Posts.in(this, host).isEmpty());
             geometry = known;
+        }
+        return known;
+    }
+
+    /** The outline as it is in the world: the pieces, and the rails between fence posts. */
+    public VoxelShape outline(BlockState host, BlockGetter level, BlockPos pos) {
+        Geometry pieces = geometry(host);
+        return pieces.hasPosts ? railed(pieces, level, pos).outline : pieces.outline;
+    }
+
+    public VoxelShape collision(BlockState host, BlockGetter level, BlockPos pos) {
+        Geometry pieces = geometry(host);
+        return pieces.hasPosts ? railed(pieces, level, pos).collision : pieces.collision;
+    }
+
+    private Railed railed(Geometry pieces, BlockGetter level, BlockPos pos) {
+        MiniLinks.View view = MiniLinks.View.of(level);
+        List<Object> around = Posts.around(view, pos);
+        Railed known = railed;
+        if (known == null || known.host != pieces.host || !known.around.equals(around)) {
+            known = new Railed(pieces.host, around,
+                    Shapes.or(pieces.outline, Posts.rails(view, pos, this, pieces.host, false)),
+                    Shapes.or(pieces.collision, Posts.rails(view, pos, this, pieces.host, true)));
+            railed = known;
         }
         return known;
     }

@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,7 +30,24 @@ public final class CellChanges {
     private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS
             | Block.UPDATE_SKIP_ON_PLACE;
 
+    /** Set while a piece is asked whether it can stay, so the answer isn't the one for the host of its space. */
+    private static final ThreadLocal<Boolean> ASKING_PIECE = ThreadLocal.withInitial(() -> false);
+
     private CellChanges() {}
+
+    /** Whether a block has what it needs to stay at a place, as the game asks it of a block that stands there alone. */
+    static boolean survivesAsPiece(BlockState state, LevelReader level, BlockPos pos) {
+        ASKING_PIECE.set(true);
+        try {
+            return state.canSurvive(level, pos);
+        } finally {
+            ASKING_PIECE.set(false);
+        }
+    }
+
+    public static boolean isAskingPiece() {
+        return ASKING_PIECE.get();
+    }
 
     /** Adds the planned piece and makes the largest piece the host. */
     static void place(ServerLevel level, SharePlan plan) {
@@ -217,8 +236,9 @@ public final class CellChanges {
     }
 
     /**
-     * Drops what has lost its footing in a space with small redstone. The port that is the block in the world there
-     * stands anywhere, so the game never breaks it the way it breaks a lantern whose floor is gone.
+     * Drops the pieces of a space that have lost their footing. The game does this for the block in the world, but
+     * a lever on the wall beside a lantern is not that block, and neither is anything in a space with small
+     * redstone, where the block in the world is the port, which stands anywhere.
      */
     static void dropUnsupported(ServerLevel level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
@@ -227,18 +247,29 @@ public final class CellChanges {
         }
         List<Piece> standing = new ArrayList<>(cell.pieces(level.getBlockState(pos)));
         List<Piece> falling = takeUnsupported(level, pos, standing);
-        if (!falling.isEmpty()) {
-            write(level, pos, standing, null, Block.UPDATE_ALL);
-            falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
+        if (falling.isEmpty()) {
+            return;
         }
+        boolean hadSmallRedstone = Mini.hasAny(cell.parts());
+        write(level, pos, standing, null, Block.UPDATE_ALL);
+        falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
+        if (falling.stream().anyMatch(piece -> piece.state().isSignalSource())) {
+            // A lever that fell was powering what is around the space, and what is around the block it was on.
+            Block block = level.getBlockState(pos).getBlock();
+            level.updateNeighborsAt(pos, block);
+            for (Direction side : Direction.values()) {
+                level.updateNeighborsAt(pos.relative(side), block);
+            }
+        }
+        redstoneChanged(level, pos, hadSmallRedstone, true);
     }
 
     private static boolean isSupported(Level level, BlockPos pos, Piece piece, List<Piece> standing) {
         if (Sharing.isStructural(piece.state())) {
             return true;
         }
-        if (piece.dy() == 0) {
-            return piece.state().canSurvive(level, pos);
+        if (piece.dy() == 0 || Sharing.hangsOnNeighbour(piece.state())) {
+            return survivesAsPiece(piece.state(), level, pos);
         }
         AABB box = piece.outline().bounds();
         VoxelShape below = Shapes.create(box.minX, box.minY - 1.0 / 16, box.minZ, box.maxX, box.minY, box.maxZ);

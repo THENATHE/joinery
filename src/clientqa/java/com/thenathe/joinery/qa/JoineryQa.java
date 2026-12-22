@@ -81,6 +81,8 @@ public final class JoineryQa implements FabricClientGameTest {
         redstone();
         smallRedstone();
         smallRedstoneMeetsTheRest();
+        footing();
+        fencesBesidePosts();
         anywhere();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
@@ -590,7 +592,28 @@ public final class JoineryQa implements FabricClientGameTest {
         context.getInput().releaseKey(InputConstants.KEY_V);
         context.waitTicks(5);
         check("auto can be chosen again", chosenSize() == null, chosenSize());
+
         command("kill @e[type=minecraft:painting," + HANGING_ROUND_AREA + "]");
+        context.waitTicks(5);
+        // The always-on ghost also shows where a painting hung the ordinary way goes.
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().ghostMounts = com.thenathe.joinery.client.GhostWhen.ALWAYS);
+        look(17.5, -58.5, 4);
+        context.waitTicks(3);
+        var face = context.computeOnClient(client -> com.thenathe.joinery.client.MountGhost.outline());
+        check("left to the game, an ordinary painting is outlined as the face it is hung on",
+                face != null && Math.abs(face.getXsize() - 1) < 1.0E-6 && Math.abs(face.getYsize() - 1) < 1.0E-6, face);
+        context.runOnClient(client -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                new PaintingSizes.Choose(java.util.Optional.of(third))));
+        context.waitTicks(10);
+        var sized = context.computeOnClient(client -> com.thenathe.joinery.client.MountGhost.outline());
+        check("with a size picked, it is outlined at that size", sized != null && Math.abs(sized.getXsize() - third.width()) < 1.0E-6
+                && Math.abs(sized.getYsize() - third.height()) < 1.0E-6, sized + " for " + third);
+        picture("painting-ordinary-ghost");
+        context.runOnClient(client -> {
+            net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(new PaintingSizes.Choose(java.util.Optional.empty()));
+            com.thenathe.joinery.client.ClientConfig.get().ghostMounts = com.thenathe.joinery.client.GhostWhen.PLACING;
+        });
+        context.waitTicks(10);
     }
 
     private PaintingSize chosenSize() {
@@ -1230,6 +1253,141 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(6);
         check("a small comparator reads an item frame through a block", smallAt(reading).stream()
                 .anyMatch(piece -> piece.state().toString().contains("comparator") && piece.data() == 4), piecesAt(reading));
+    }
+
+    private boolean lampAt(int x, int z) {
+        return blockAt(new BlockPos(x, -60, z)).contains("lit=true");
+    }
+
+    /** Levers and buttons on a wall, pieces that lose what holds them, redstone torches, and dust stepping down. */
+    private void footing() {
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().smallRedstone = false);
+
+        // A lantern in a front quarter leaves the back wall of the space free for a lever.
+        BlockPos shared = new BlockPos(140, -60, 3);
+        command("setblock 140 -60 4 stone");
+        command("setblock 140 -60 5 redstone_lamp");
+        stand(140.5, -60, 1.2, 0, 30);
+        give("minecraft:lantern", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(140.25, -60, 3.25);
+        give("minecraft:lever", 2);
+        click(140.5, -59.4, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("a lever on the wall of a shared space", piecesAt(shared).size() == 2
+                && piecesAt(shared).stream().anyMatch(piece -> piece.state().toString().contains("face=wall")), piecesAt(shared));
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(140.5, -59.5, 3.9);
+        context.waitTicks(4);
+        check("the lever powers the block it hangs on", lampAt(140, 5), blockAt(new BlockPos(140, -60, 5)) + piecesAt(shared));
+        click(140.5, -59.5, 3.9);
+        context.waitTicks(6);
+        check("and lets go of it", !lampAt(140, 5) && piecesAt(shared).size() == 2, piecesAt(shared));
+        command("setblock 140 -60 4 air");
+        context.waitTicks(4);
+        check("a lever drops when its wall goes, and the lantern stays", piecesAt(shared).size() == 1
+                && piecesAt(shared).stream().allMatch(piece -> piece.state().is(Blocks.LANTERN)), piecesAt(shared));
+
+        // A button on the same wall springs back by itself.
+        command("kill @e[type=item]");
+        command("setblock 140 -60 4 stone");
+        give("minecraft:stone_button", 2);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(140.5, -59.4, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(140.5, -59.5, 3.95);
+        context.waitTicks(4);
+        boolean pressed = lampAt(140, 5);
+        context.waitTicks(40);
+        check("a button on the wall of a shared space works and springs back", pressed && !lampAt(140, 5)
+                && piecesAt(shared).size() == 2, pressed + " " + piecesAt(shared));
+
+        // A lever on the floor under a top slab drops when the floor goes; the slab stays.
+        BlockPos under = new BlockPos(143, -60, 3);
+        command("setblock 143 -60 3 oak_slab[type=top]");
+        stand(143.5, -60, 1.2, 0, 30);
+        give("minecraft:lever", 2);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(143.25, -60, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        boolean placed = piecesAt(under).size() == 2;
+        command("setblock 143 -61 3 air");
+        context.waitTicks(4);
+        check("a piece drops when its floor goes, and the slab over it stays", placed && piecesAt(under).size() == 1
+                && blockAt(under).contains("oak_slab"), placed + " " + piecesAt(under));
+        command("setblock 143 -61 3 stone");
+        command("kill @e[type=item]");
+
+        // A redstone torch shares a space as the block in the world, and goes on working.
+        BlockPos torch = new BlockPos(146, -60, 3);
+        command("setblock 147 -60 3 redstone_lamp");
+        stand(146.5, -60, 1.2, 0, 30);
+        give("minecraft:lantern", 2);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(146.75, -60, 3.75);
+        give("minecraft:redstone_torch", 2);
+        click(146.25, -60, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.waitTicks(4);
+        check("a redstone torch beside a lantern powers a lamp", piecesAt(torch).size() == 2
+                && blockAt(torch).contains("redstone_torch") && blockAt(torch).contains("lit=true") && lit(147),
+                blockAt(torch) + piecesAt(torch));
+        command("setblock 146 -61 3 redstone_block");
+        context.waitTicks(10);
+        check("and goes out when the block under it is powered", piecesAt(torch).size() == 2 && blockAt(torch).contains("lit=false")
+                && !lit(147), blockAt(torch) + piecesAt(torch));
+
+        // Full-size dust on a slab runs down to the dust beside it.
+        command("setblock 149 -60 3 oak_slab");
+        command("setblock 150 -60 3 redstone_wire");
+        command("setblock 151 -60 3 redstone_block");
+        stand(149.5, -60, 1.2, 0, 30);
+        give("minecraft:redstone", 2);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(149.5, -59.5, 3.5);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.waitTicks(4);
+        check("dust on a slab is joined to the dust beside it", piecesAt(new BlockPos(149, -60, 3)).size() == 2
+                && dustAt(149).contains("power=14") && dustAt(149).contains("east=side"), dustAt(149));
+        stand(150.9, -59, 0.8, 25, 40);
+        picture("dust-step-down");
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().smallRedstone = true);
+    }
+
+    /** A fence put down beside a space of posts joins the posts on its side, and rails block the way. */
+    private void fencesBesidePosts() {
+        BlockPos posts = new BlockPos(155, -60, 3);
+        give("minecraft:oak_fence", 8);
+        stand(155.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(155.75, -60, 3.75);
+        click(155.75, -60, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        stand(154.5, -60, 1.2, 0, 30);
+        click(154.5, -60, 3.5);
+        stand(156.5, -60, 1.2, 0, 30);
+        click(156.5, -60, 3.5);
+        check("a fence placed beside posts on the far side of their space holds no arm out to them",
+                piecesAt(posts).size() == 2 && dustAt(154).contains("oak_fence") && dustAt(154).contains("east=false"),
+                dustAt(154) + piecesAt(posts));
+        check("and one placed on their side does", dustAt(156).contains("oak_fence") && dustAt(156).contains("west=true"), dustAt(156));
+        var blocked = game.getServer().computeOnServer(server -> {
+            var shape = server.overworld().getBlockState(posts).getCollisionShape(server.overworld(), posts);
+            java.util.function.Predicate<net.minecraft.world.phys.Vec3> inside = point ->
+                    shape.toAabbs().stream().anyMatch(box -> box.contains(point));
+            return List.of(inside.test(new net.minecraft.world.phys.Vec3(0.75, 0.8, 0.5)),
+                    inside.test(new net.minecraft.world.phys.Vec3(0.92, 0.8, 0.5)),
+                    inside.test(new net.minecraft.world.phys.Vec3(0.25, 0.8, 0.5)));
+        });
+        check("the rails between posts and to the fence block the way", blocked.equals(List.of(true, true, false)), blocked);
+        var outlined = context.computeOnClient(client -> client.level.getBlockState(posts).getShape(client.level, posts)
+                .toAabbs().stream().anyMatch(box -> box.contains(0.75, 0.8, 0.5)));
+        check("and can be aimed at", outlined, "");
+        stand(154.2, -59, 0.8, -25, 35);
+        picture("fence-beside-posts");
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.thenathe.joinery.client;
 
 import com.thenathe.joinery.cells.Cell;
+import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.PieceDrawing;
 import com.thenathe.joinery.cells.Posts;
@@ -37,9 +38,10 @@ final class PostArms {
         if (posts.isEmpty()) {
             return;
         }
+        MiniLinks.View view = ClientCells.view(level);
         for (Piece post : posts) {
             for (Direction side : new Direction[] {Direction.EAST, Direction.SOUTH}) {
-                if (hasPartner(post, side, posts, level, pos)) {
+                if (Posts.hasPartner(view, pos, post, side, posts)) {
                     // From the middle of this post to the middle of the next, half a block on.
                     rail(post.state(), side, 0.5f, 1, post.dx() / 16f, post.dy() / 16f, post.dz() / 16f, emitter, level, pos, random);
                 }
@@ -71,27 +73,6 @@ final class PostArms {
                 }
             }
         }
-    }
-
-    /** True when another post that joins this one stands half a block on to the given side, here or in the next space. */
-    private static boolean hasPartner(Piece post, Direction side, List<Piece> posts, BlockAndTintGetter level, BlockPos pos) {
-        List<Piece> candidates = posts;
-        if (Posts.towards(post, side) > 0) {
-            BlockPos beside = pos.relative(side);
-            Cell cell = ClientCells.get(beside);
-            if (cell == null) {
-                return false;
-            }
-            candidates = Posts.in(cell, level.getBlockState(beside));
-        }
-        Direction across = side.getClockWise();
-        for (Piece other : candidates) {
-            if (other != post && other.dy() == post.dy() && Posts.towards(other, across) == Posts.towards(post, across)
-                    && Posts.towards(other, side) == -Posts.towards(post, side) && Posts.joins(post.state(), other.state())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

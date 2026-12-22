@@ -2,8 +2,10 @@ package com.thenathe.joinery.cells.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.thenathe.joinery.cells.Cell;
+import com.thenathe.joinery.cells.CellChanges;
 import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellSignals;
+import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.cells.CopperParts;
 import com.thenathe.joinery.cells.Posts;
 import net.minecraft.core.BlockPos;
@@ -12,13 +14,16 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
@@ -39,7 +44,7 @@ abstract class BlockStateBaseMixin {
     private void joinery$sharedOutline(BlockGetter level, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> callback) {
         Cell cell = CellLevel.find(level, pos);
         if (cell != null) {
-            callback.setReturnValue(cell.outline(asState()));
+            callback.setReturnValue(cell.outline(asState(), level, pos));
         }
     }
 
@@ -48,7 +53,7 @@ abstract class BlockStateBaseMixin {
     private void joinery$sharedCollision(BlockGetter level, BlockPos pos, CallbackInfoReturnable<VoxelShape> callback) {
         Cell cell = CellLevel.find(level, pos);
         if (cell != null) {
-            callback.setReturnValue(cell.collision(asState()));
+            callback.setReturnValue(cell.collision(asState(), level, pos));
         }
     }
 
@@ -57,7 +62,7 @@ abstract class BlockStateBaseMixin {
     private void joinery$sharedCollisionFor(BlockGetter level, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> callback) {
         Cell cell = CellLevel.find(level, pos);
         if (cell != null) {
-            callback.setReturnValue(cell.collision(asState()));
+            callback.setReturnValue(cell.collision(asState(), level, pos));
         }
     }
 
@@ -120,11 +125,17 @@ abstract class BlockStateBaseMixin {
     /** A block raised onto another piece of its space stands on that piece, whatever is under the space. */
     @ModifyReturnValue(method = "canSurvive", at = @At("RETURN"))
     private boolean joinery$standsOnPiece(boolean survives, LevelReader level, BlockPos pos) {
-        if (survives) {
-            return true;
+        if (survives || CellChanges.isAskingPiece()) {
+            return survives;
         }
         Cell cell = CellLevel.find(level, pos);
         return cell != null && cell.host(asState()).dy() != 0;
+    }
+
+    @Inject(method = "handleNeighborChanged", at = @At("HEAD"))
+    private void joinery$piecesMayHaveLostFooting(Level level, BlockPos pos, Block block, Orientation orientation, boolean movedByPiston,
+            CallbackInfo callback) {
+        Cells.onNeighbourChanged(level, pos);
     }
 
     @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)

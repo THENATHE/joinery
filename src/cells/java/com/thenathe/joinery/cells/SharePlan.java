@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.StairsShape;
@@ -213,11 +214,14 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
     }
 
     private static SharePlan small(Level level, BlockPos pos, BlockState state, int dx, int dz, Piece host, List<Piece> parts, Vec3 hit) {
-        boolean hanging = state.getValueOrElse(BlockStateProperties.HANGING, false);
+        boolean hanging = state.getValueOrElse(BlockStateProperties.HANGING, false)
+                || state.getValueOrElse(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR) == AttachFace.CEILING;
         int dy = hanging ? 0 : restingHeight(host, parts, hit, dx, dz);
         Piece piece = new Piece(state, dx, dy, dz);
-        // On the ground a piece needs what its block always needs. A plant grows nowhere else.
-        if (dy == 0 ? !state.canSurvive(level, pos) : state.getBlock() instanceof VegetationBlock) {
+        // On the ground a piece needs what its block always needs, and so does one that hangs on the block beside
+        // its space. A plant grows nowhere else.
+        boolean needsItsOwnFooting = dy == 0 || Sharing.hangsOnNeighbour(state);
+        if (needsItsOwnFooting ? !CellChanges.survivesAsPiece(state, level, pos) : state.getBlock() instanceof VegetationBlock) {
             return null;
         }
         boolean inSlot = dx != 0 || dz != 0;
