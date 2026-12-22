@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParseException;
 import com.mojang.serialization.JsonOps;
+import com.thenathe.joinery.cells.Attachment;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellStore;
 import com.thenathe.joinery.cells.MiniLinks;
@@ -359,13 +360,30 @@ class JoineryTest {
 
     @Test
     void aPieceOnAWallHangsOnTheBlockBesideItsSpace() {
-        BlockState lever = Blocks.LEVER.defaultBlockState();
-        assertFalse(Sharing.hangsOnNeighbour(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)));
-        assertTrue(Sharing.hangsOnNeighbour(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL)));
-        assertTrue(Sharing.hangsOnNeighbour(Blocks.STONE_BUTTON.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.CEILING)));
-        assertTrue(Sharing.hangsOnNeighbour(Blocks.WALL_TORCH.defaultBlockState()));
-        assertTrue(Sharing.hangsOnNeighbour(Blocks.REDSTONE_WALL_TORCH.defaultBlockState()));
-        assertFalse(Sharing.hangsOnNeighbour(Blocks.TORCH.defaultBlockState()));
-        assertFalse(Sharing.hangsOnNeighbour(Blocks.LANTERN.defaultBlockState()));
+        BlockState lever = Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+        assertEquals(Direction.DOWN, Attachment.of(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)));
+        assertEquals(Direction.WEST, Attachment.of(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL)));
+        assertEquals(Direction.UP, Attachment.of(Blocks.STONE_BUTTON.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.CEILING)));
+        assertEquals(Direction.SOUTH, Attachment.of(Blocks.WALL_TORCH.defaultBlockState()));
+        assertEquals(Direction.SOUTH, Attachment.of(Blocks.REDSTONE_WALL_TORCH.defaultBlockState()));
+        assertEquals(Direction.DOWN, Attachment.of(Blocks.TORCH.defaultBlockState()));
+        assertEquals(Direction.DOWN, Attachment.of(Blocks.LANTERN.defaultBlockState()));
+        assertEquals(Direction.UP, Attachment.of(Blocks.LANTERN.defaultBlockState().setValue(BlockStateProperties.HANGING, true)));
+
+        // Moved along its wall a piece still hangs on that wall; moved off it, it hangs on something in the space.
+        BlockState onWall = lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL);
+        assertTrue(new Piece(onWall, 0, 4, -4).isHeldByNeighbour());
+        assertEquals(8, new Piece(onWall, 8, 4, -4).depth());
+        assertFalse(new Piece(Blocks.TORCH.defaultBlockState(), 4, 8, 4).isHeldByNeighbour());
+    }
+
+    @Test
+    void torchesHangAboveEachOtherInTheQuartersOfAWall() {
+        BlockState torch = Blocks.WALL_TORCH.defaultBlockState();
+        var lower = new Piece(torch, 4, -3, 0).outline();
+        var upper = new Piece(torch, 4, 3, 0).outline();
+        assertFalse(net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(lower, upper, net.minecraft.world.phys.shapes.BooleanOp.AND));
+        assertEquals(0, lower.min(Direction.Axis.Y), 1.0E-6);
+        assertEquals(1, upper.max(Direction.Axis.Y), 1.0E-6);
     }
 }

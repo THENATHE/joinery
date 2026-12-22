@@ -38,8 +38,8 @@ public final class JoineryQa implements FabricClientGameTest {
 
     private final Map<String, Object> checks = new LinkedHashMap<>();
     private final List<String> failures = new ArrayList<>();
-    private ClientGameTestContext context;
-    private TestSingleplayerContext game;
+    ClientGameTestContext context;
+    TestSingleplayerContext game;
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -59,6 +59,19 @@ public final class JoineryQa implements FabricClientGameTest {
             if ("faults".equals(System.getProperty("joinery.qa.scenario"))) {
                 openWorld();
                 faults();
+                game.close();
+                write();
+                return;
+            }
+            if ("walls".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                WallChecks walls = new WallChecks(this);
+                walls.run();
+                var walled = game.getWorldSave();
+                game.close();
+                game = walled.open();
+                game.getConnection().waitForChunksRender();
+                walls.reloaded();
                 game.close();
                 write();
                 return;
@@ -111,6 +124,7 @@ public final class JoineryQa implements FabricClientGameTest {
         lightBesideDust();
         anywhere();
         faults();
+        new WallChecks(this).run();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
@@ -448,6 +462,7 @@ public final class JoineryQa implements FabricClientGameTest {
                 game.getServer().computeOnServer(server -> hanging(server.overworld()))),
                 context.computeOnClient(client -> hanging(client.level)));
         picture("mounts-reloaded");
+        new WallChecks(this).reloaded();
     }
 
     /** Builds with what 0.6.0 knows, for that version's jar, and lists the shared spaces the world is left with. */
@@ -1158,7 +1173,7 @@ public final class JoineryQa implements FabricClientGameTest {
         context.getInput().releaseKey(InputConstants.KEY_LALT);
     }
 
-    private List<Piece> smallAt(BlockPos pos) {
+    List<Piece> smallAt(BlockPos pos) {
         return piecesAt(pos).stream().filter(com.thenathe.joinery.cells.Mini::is).toList();
     }
 
@@ -1306,7 +1321,7 @@ public final class JoineryQa implements FabricClientGameTest {
         return blockAt(new BlockPos(x, -60, 3));
     }
 
-    private List<Integer> strengths(BlockPos pos) {
+    List<Integer> strengths(BlockPos pos) {
         return smallAt(pos).stream().filter(com.thenathe.joinery.cells.Mini::isWire).map(Piece::data).sorted().toList();
     }
 
@@ -1470,16 +1485,16 @@ public final class JoineryQa implements FabricClientGameTest {
         context.getInput().holdKey(InputConstants.KEY_LALT);
         click(140.25, -60, 3.25);
         give("minecraft:lever", 2);
-        click(140.5, -59.4, 4);
+        click(140.25, -59.25, 4);
         context.getInput().releaseKey(InputConstants.KEY_LALT);
         check("a lever on the wall of a shared space", piecesAt(shared).size() == 2
                 && piecesAt(shared).stream().anyMatch(piece -> piece.state().toString().contains("face=wall")), piecesAt(shared));
         command("item replace entity @a weapon.mainhand with air");
         context.waitTicks(3);
-        click(140.5, -59.5, 3.9);
+        click(140.25, -59.25, 3.9);
         context.waitTicks(4);
         check("the lever powers the block it hangs on", lampAt(140, 5), blockAt(new BlockPos(140, -60, 5)) + piecesAt(shared));
-        click(140.5, -59.5, 3.9);
+        click(140.25, -59.25, 3.9);
         context.waitTicks(6);
         check("and lets go of it", !lampAt(140, 5) && piecesAt(shared).size() == 2, piecesAt(shared));
         command("setblock 140 -60 4 air");
@@ -1492,11 +1507,11 @@ public final class JoineryQa implements FabricClientGameTest {
         command("setblock 140 -60 4 stone");
         give("minecraft:stone_button", 2);
         context.getInput().holdKey(InputConstants.KEY_LALT);
-        click(140.5, -59.4, 4);
+        click(140.25, -59.25, 4);
         context.getInput().releaseKey(InputConstants.KEY_LALT);
         command("item replace entity @a weapon.mainhand with air");
         context.waitTicks(3);
-        click(140.5, -59.5, 3.95);
+        click(140.25, -59.25, 3.95);
         context.waitTicks(4);
         boolean pressed = lampAt(140, 5);
         context.waitTicks(40);
@@ -1588,7 +1603,7 @@ public final class JoineryQa implements FabricClientGameTest {
         picture("fence-beside-posts");
     }
 
-    private void smallPlacing(boolean small) {
+    void smallPlacing(boolean small) {
         context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().smallRedstone = small);
     }
 
@@ -1935,7 +1950,7 @@ public final class JoineryQa implements FabricClientGameTest {
         });
     }
 
-    private String blockAt(BlockPos pos) {
+    String blockAt(BlockPos pos) {
         return game.getServer().computeOnServer(server -> server.overworld().getBlockState(pos).toString());
     }
 
@@ -2484,7 +2499,7 @@ public final class JoineryQa implements FabricClientGameTest {
         check("other mods and the game hear what is in a space", wrong.isEmpty(), wrong);
     }
 
-    private void placeOn(String item, double x, double y, double z) {
+    void placeOn(String item, double x, double y, double z) {
         give(item, 4);
         context.getInput().holdKey(InputConstants.KEY_LALT);
         click(x, y, z);
@@ -2497,7 +2512,7 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     /** The host first, as it stands in the space, then the other pieces. */
-    private List<Piece> piecesAt(BlockPos pos) {
+    List<Piece> piecesAt(BlockPos pos) {
         return game.getServer().computeOnServer(server -> {
             var host = server.overworld().getBlockState(pos);
             Cell cell = CellLevel.of(server.overworld()).get(pos);
@@ -2509,16 +2524,16 @@ public final class JoineryQa implements FabricClientGameTest {
         game.getServer().runOnServer(server -> action.accept(server.getPlayerList().getPlayers().getFirst()));
     }
 
-    private void command(String command) {
+    void command(String command) {
         game.getServer().runCommand(command);
     }
 
-    private void give(String item, int count) {
+    void give(String item, int count) {
         command("item replace entity @a weapon.mainhand with " + item + " " + count);
         context.waitTicks(3);
     }
 
-    private void stand(double x, double y, double z, float yaw, float pitch) {
+    void stand(double x, double y, double z, float yaw, float pitch) {
         if (y > -60) {
             command("fill %d %d %d %d %d %d barrier".formatted((int) Math.floor(x), (int) y - 1, (int) Math.floor(z),
                     (int) Math.floor(x), (int) y - 1, (int) Math.floor(z)));
@@ -2527,7 +2542,7 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(10);
     }
 
-    private void look(double x, double y, double z) {
+    void look(double x, double y, double z) {
         context.runOnClient(client -> {
             var eye = client.player.getEyePosition();
             double dx = x - eye.x;
@@ -2539,7 +2554,7 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(2);
     }
 
-    private void click(double x, double y, double z) {
+    void click(double x, double y, double z) {
         look(x, y, z);
         context.getInput().pressKey(options -> options.keyUse);
         context.waitTicks(6);
@@ -2591,11 +2606,11 @@ public final class JoineryQa implements FabricClientGameTest {
         return game.getServer().computeOnServer(server -> server.getPlayerList().getPlayers().getFirst().getMainHandItem().copy());
     }
 
-    private void picture(String name) {
+    void picture(String name) {
         context.takeScreenshot(name);
     }
 
-    private void check(String name, boolean passed, Object detail) {
+    void check(String name, boolean passed, Object detail) {
         checks.put(name, passed ? "ok" : "FAILED: " + detail);
         if (!passed) {
             failures.add(name + ": " + detail);
