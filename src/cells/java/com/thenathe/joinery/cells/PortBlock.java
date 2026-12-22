@@ -5,7 +5,9 @@ import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -28,6 +30,8 @@ public final class PortBlock extends Block {
     /** How bright the brightest piece of the space is. */
     public static final IntegerProperty LIGHT = IntegerProperty.create("light", 0, 15);
 
+    private static final VoxelShape TALL_SLIVER = Shapes.box(0.5, 0, 0.5, 0.501, 1.5, 0.501);
+
     /** Set while full-size dust works out its own strength, where a mod has taken that over from the game. */
     private static final ThreadLocal<Boolean> DUST_ASKS = ThreadLocal.withInitial(() -> false);
     /** Set while this mod asks what full-size dust would get if no small line were there. */
@@ -46,6 +50,21 @@ public final class PortBlock extends Block {
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return Shapes.empty();
+    }
+
+    /**
+     * The game asks a block once, outside any level, whether it reaches into the space above, and then looks no
+     * further. Pieces such as fences do, so the port says yes. In a level the pieces answer for their own shape.
+     */
+    @Override
+    protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return level == EmptyBlockGetter.INSTANCE ? TALL_SLIVER : Shapes.empty();
+    }
+
+    /** One without pieces, from a copy of the blocks alone, isn't in the way of a block that is placed. */
+    @Override
+    protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
+        return true;
     }
 
     @Override

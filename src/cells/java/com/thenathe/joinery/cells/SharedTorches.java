@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -30,6 +31,9 @@ final class SharedTorches {
     private static final int BURNOUT_WINDOW = 60;
     private static final int BURNOUT_SWITCHES = 8;
     private static final int BURNOUT_REST = 160;
+    private static final int LOOK_INTERVAL = 10;
+    private static final boolean WIRING_REPLACED = FabricLoader.getInstance().isModLoaded("alternate-current")
+            || FabricLoader.getInstance().isModLoaded("lithium");
 
     /** When each torch went out lately. */
     private static final Map<ServerLevel, Map<Spot, Deque<Long>>> WENT_OUT = new WeakHashMap<>();
@@ -41,14 +45,26 @@ final class SharedTorches {
     /** True when a lit torch stands or hangs in the space, whether or not it is the block in the world. */
     static boolean powers(ServerLevel level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
-        return cell != null && cell.pieces(level.getBlockState(pos)).stream()
-                .anyMatch(piece -> Sharing.isTorch(piece.state()) && piece.state().getValue(RedstoneTorchBlock.LIT));
+        if (cell == null) {
+            return false;
+        }
+        for (Piece part : cell.parts()) {
+            if (isLitTorch(part.state())) {
+                return true;
+            }
+        }
+        return isLitTorch(level.getBlockState(pos));
+    }
+
+    private static boolean isLitTorch(BlockState state) {
+        return Sharing.isTorch(state) && state.getValue(RedstoneTorchBlock.LIT);
     }
 
     /** Something around the space changed: a torch that no longer matches what it is attached to starts its wait. */
     static void look(ServerLevel level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
-        if (cell == null) {
+        // Where the game doesn't tick blocks, what a torch looks at may lie in a chunk that isn't loaded.
+        if (cell == null || !level.shouldTickBlocksAt(pos)) {
             return;
         }
         for (Piece piece : cell.parts()) {
@@ -62,8 +78,9 @@ final class SharedTorches {
     }
 
     /**
-     * Lets torches that have rested long enough look again. Torches beside dust look every tick: mods that take over
-     * the wiring don't tell dust about changes made by other dust, so a torch in its space would miss those.
+     * Lets torches that have rested long enough look again. Torches beside dust look every tick where a mod has taken
+     * over the wiring: such mods don't tell dust about changes made by other dust, so a torch in its space would miss
+     * those. The game itself tells it, and the torch only looks now and then in case another mod doesn't.
      */
     static void tick(ServerLevel level) {
         Map<Spot, Long> burnedOut = BURNED_OUT.get(level);
@@ -72,9 +89,12 @@ final class SharedTorches {
             burnedOut.keySet().removeAll(rested);
             rested.stream().map(Spot::pos).filter(level::isLoaded).forEach(pos -> look(level, pos));
         }
+        if (!WIRING_REPLACED && level.getGameTime() % LOOK_INTERVAL != 0) {
+            return;
+        }
         for (long packed : CellLevel.of(level).torches()) {
             BlockPos pos = BlockPos.of(packed);
-            if (level.isLoaded(pos) && level.getBlockState(pos).getBlock() instanceof RedstoneWireBlock) {
+            if (level.shouldTickBlocksAt(pos) && level.getBlockState(pos).getBlock() instanceof RedstoneWireBlock) {
                 look(level, pos);
             }
         }

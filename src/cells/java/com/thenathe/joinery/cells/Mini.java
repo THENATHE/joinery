@@ -34,7 +34,7 @@ public final class Mini {
     static void register() {
         Identifier id = Shapes.id("redstone_port");
         port = Registry.register(BuiltInRegistries.BLOCK, id, new PortBlock(BlockBehaviour.Properties.of()
-                .noCollision().noOcclusion().instabreak().noLootTable().pushReaction(PushReaction.IMMOVEABLE)
+                .noCollision().forceSolidOff().noOcclusion().instabreak().noLootTable().pushReaction(PushReaction.IMMOVEABLE)
                 .lightLevel(state -> state.getValue(PortBlock.LIGHT))
                 .setId(ResourceKey.create(Registries.BLOCK, id))));
     }

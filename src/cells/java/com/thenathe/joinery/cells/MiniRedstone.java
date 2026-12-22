@@ -39,11 +39,14 @@ import net.minecraft.world.level.chunk.LevelChunk;
  */
 public final class MiniRedstone {
     private static final Map<ServerLevel, State> STATES = new WeakHashMap<>();
+    /** How often a wait that is over looks whether redstone runs again where it is. */
+    private static final int PAUSE = 10;
 
     private MiniRedstone() {}
 
     private static final class State {
         final Set<BlockPos> touched = new LinkedHashSet<>();
+        /** Spaces that look at their surroundings as soon as everything around them is loaded. */
         final Set<BlockPos> loaded = new LinkedHashSet<>();
         final Set<BlockPos> lowered = new LinkedHashSet<>();
         final MiniTicks<Spot> ticks = new MiniTicks<>();
@@ -76,7 +79,7 @@ public final class MiniRedstone {
             State state = state(level);
             saveWaits(level, state, chunk);
             state.unsavedWaits.remove(chunk.getPos());
-            state.ticks.waiting().keySet().stream().filter(spot -> chunk.getPos().contains(spot.pos())).forEach(state.ticks::cancel);
+            state.ticks.waiting().keySet().stream().filter(spot -> chunk.getPos().contains(spot.pos())).toList().forEach(state.ticks::cancel);
         });
         ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> server.getAllLevels().forEach(MiniRedstone::saveWaits));
     }
@@ -84,11 +87,23 @@ public final class MiniRedstone {
     /** Writes the waits of every chunk where they changed into that chunk, which saves them with the world. */
     private static void saveWaits(ServerLevel level) {
         State state = state(level);
-        for (ChunkPos chunk : state.unsavedWaits) {
-            if (level.hasChunk(chunk.x(), chunk.z())) {
-                saveWaits(level, state, level.getChunk(chunk.x(), chunk.z()));
-            }
+        if (state.unsavedWaits.isEmpty()) {
+            return;
         }
+        Map<ChunkPos, List<CellStorage.Wait>> byChunk = new HashMap<>();
+        state.unsavedWaits.forEach(chunk -> byChunk.put(chunk, new ArrayList<>()));
+        state.ticks.waiting().forEach((spot, until) -> {
+            List<CellStorage.Wait> waits = byChunk.get(ChunkPos.containing(spot.pos()));
+            if (waits != null) {
+                waits.add(new CellStorage.Wait(spot, until));
+            }
+        });
+        byChunk.forEach((pos, waits) -> {
+            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x(), pos.z());
+            if (chunk != null) {
+                CellStorage.saveWaits(chunk, waits);
+            }
+        });
         state.unsavedWaits.clear();
     }
 
@@ -99,9 +114,7 @@ public final class MiniRedstone {
                 waits.add(new CellStorage.Wait(spot, until));
             }
         });
-        if (!waits.equals(CellStorage.waits(chunk))) {
-            CellStorage.saveWaits(chunk, waits);
-        }
+        CellStorage.saveWaits(chunk, waits);
     }
 
     private static void startWait(ServerLevel level, Spot spot, int ticks) {
@@ -114,10 +127,12 @@ public final class MiniRedstone {
     private static void tick(ServerLevel level) {
         State state = state(level);
         if (!state.loaded.isEmpty()) {
-            List<BlockPos> loaded = List.copyOf(state.loaded);
-            state.loaded.clear();
+            state.loaded.removeIf(pos -> !level.isLoaded(pos));
+            List<BlockPos> loaded = state.loaded.stream().filter(level::shouldTickBlocksAt).toList();
+            loaded.forEach(state.loaded::remove);
             loaded.forEach(pos -> {
                 CellChanges.lightPort(level, pos);
+                Cells.disturb(level, pos);
                 touched(level, pos);
                 SharedTorches.look(level, pos);
             });
@@ -129,6 +144,11 @@ public final class MiniRedstone {
             lowered.forEach(pos -> touched(level, pos));
         }
         for (Spot spot : state.ticks.takeDue(level.getGameTime())) {
+            if (level.isLoaded(spot.pos()) && !level.shouldTickBlocksAt(spot.pos())) {
+                // The game's own repeaters stand still out there as well.
+                state.ticks.schedule(spot, level.getGameTime() + PAUSE);
+                continue;
+            }
             state.unsavedWaits.add(ChunkPos.containing(spot.pos()));
             if (level.isLoaded(spot.pos())) {
                 finishWait(level, spot);
@@ -143,6 +163,11 @@ public final class MiniRedstone {
             return;
         }
         State state = state(level);
+        if (!level.shouldTickBlocksAt(pos)) {
+            // What lies around it may not be loaded. It looks once redstone runs there again.
+            state.loaded.add(pos.immutable());
+            return;
+        }
         state.touched.add(pos.immutable());
         if (state.running) {
             return;
@@ -218,9 +243,6 @@ public final class MiniRedstone {
     }
 
     private static void settle(ServerLevel level, BlockPos pos) {
-        if (Mini.isPort(level.getBlockState(pos))) {
-            CellChanges.dropUnsupported(level, pos);
-        }
         Cell cell = CellLevel.of(level).get(pos);
         if (cell == null || !Mini.hasAny(cell.pieces(level.getBlockState(pos)))) {
             if (Mini.isPort(level.getBlockState(pos))) {
