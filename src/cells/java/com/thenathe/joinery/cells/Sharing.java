@@ -11,6 +11,7 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CakeBlock;
 import net.minecraft.world.level.block.DiodeBlock;
@@ -21,6 +22,8 @@ import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
@@ -56,7 +59,25 @@ public final class Sharing {
         if (shape.isEmpty() || Block.isShapeFullBlock(shape)) {
             return false;
         }
-        return state.is(ALWAYS) || isStructural(state) || !doesSomething(state);
+        return state.is(ALWAYS) || isStructural(state) || worksAsPiece(state) || !doesSomething(state);
+    }
+
+    /** Redstone parts that go on working beside other pieces: they are switched by hand and only give a signal. */
+    public static boolean worksAsPiece(BlockState state) {
+        return state.getBlock() instanceof LeverBlock || state.getBlock() instanceof ButtonBlock;
+    }
+
+    /**
+     * Redstone dust shares a space, but only as the block in the world: the game's wiring, and mods that replace it,
+     * find dust by looking at the world.
+     */
+    public static boolean mustBeHost(BlockState state) {
+        return state.getBlock() instanceof RedstoneWireBlock;
+    }
+
+    /** Anything that gives or carries a redstone signal. One world rule keeps all of it out of shared spaces. */
+    public static boolean isRedstone(BlockState state) {
+        return state.isSignalSource() || state.getBlock() instanceof DiodeBlock || state.getBlock() instanceof RedstoneWireBlock;
     }
 
     /**

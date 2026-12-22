@@ -3,6 +3,9 @@ package com.thenathe.joinery.cells.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.thenathe.joinery.cells.Cells;
+import com.thenathe.joinery.cells.Sharing;
+import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.cells.CellChanges;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayerGameMode;
@@ -38,7 +41,20 @@ abstract class ServerPlayerGameModeMixin {
             target = "Lnet/minecraft/world/level/block/state/BlockState;useItemOn(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;"))
     private InteractionResult joinery$useHostOnly(BlockState state, ItemStack stack, Level level, Player player, InteractionHand hand,
             BlockHitResult hit, Operation<InteractionResult> original) {
-        return Cells.missesHost(level, hit.getBlockPos(), hit.getLocation())
-                ? InteractionResult.PASS : original.call(state, stack, level, player, hand, hit);
+        BlockPos pos = hit.getBlockPos();
+        if (!Cells.missesHost(level, pos, hit.getLocation())) {
+            return original.call(state, stack, level, player, hand, hit);
+        }
+        Piece piece = Cells.pieceAt(level, pos, hit.getLocation());
+        if (!Sharing.worksAsPiece(piece.state())) {
+            return InteractionResult.PASS;
+        }
+        // A lever or button is switched as the block it is, whichever hand or item clicked it.
+        return CellChanges.actOnPiece(level, pos, piece, () -> {
+            BlockState lever = level.getBlockState(pos);
+            InteractionResult used = original.call(lever, stack, level, player, hand, hit);
+            boolean tryEmptyHand = used instanceof InteractionResult.TryEmptyHandInteraction && hand == InteractionHand.MAIN_HAND;
+            return tryEmptyHand ? level.getBlockState(pos).useWithoutItem(level, player, hit) : used;
+        });
     }
 }

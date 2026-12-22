@@ -3,6 +3,7 @@ package com.thenathe.joinery.client.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.thenathe.joinery.cells.Cells;
+import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.client.MountGhost;
 import com.thenathe.joinery.client.PieceMining;
 import com.thenathe.joinery.client.PlacementGhost;
@@ -70,7 +71,11 @@ abstract class MultiPlayerGameModeMixin {
             target = "Lnet/minecraft/world/level/block/state/BlockState;useItemOn(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;"))
     private InteractionResult joinery$useHostOnly(BlockState state, ItemStack stack, Level level, Player player, InteractionHand hand,
             BlockHitResult hit, Operation<InteractionResult> original) {
-        return Cells.missesHost(level, hit.getBlockPos(), hit.getLocation())
-                ? InteractionResult.PASS : original.call(state, stack, level, player, hand, hit);
+        if (!Cells.missesHost(level, hit.getBlockPos(), hit.getLocation())) {
+            return original.call(state, stack, level, player, hand, hit);
+        }
+        // The server switches a lever or button that was clicked; anything else in the space ignores the click.
+        boolean switched = Sharing.worksAsPiece(Cells.pieceAt(level, hit.getBlockPos(), hit.getLocation()).state());
+        return switched ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 }

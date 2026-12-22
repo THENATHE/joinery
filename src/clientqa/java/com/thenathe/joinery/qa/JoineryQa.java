@@ -76,6 +76,7 @@ public final class JoineryQa implements FabricClientGameTest {
         posts();
         plants();
         rails();
+        redstone();
         anywhere();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
@@ -841,6 +842,85 @@ public final class JoineryQa implements FabricClientGameTest {
         context.getInput().releaseKey(InputConstants.KEY_LALT);
         stand(23.9, -60.9, 2.4, -20, 20);
         picture("bed-feet");
+    }
+
+    /** Levers and buttons work beside other pieces, and dust shares a space as the block in the world. */
+    private void redstone() {
+        for (int x : new int[] {52, 54}) {
+            boolean lever = x == 52;
+            BlockPos lamp = new BlockPos(x, -61, 3);
+            command("setblock %d -61 3 redstone_lamp".formatted(x));
+            stand(x + 0.5, -60, 1.2, 0, 30);
+            context.getInput().holdKey(InputConstants.KEY_LALT);
+            give("minecraft:lantern", 2);
+            click(x + 0.75, -60, 3.75);
+            give(lever ? "minecraft:lever" : "minecraft:stone_button", 2);
+            click(x + 0.25, -60, 3.25);
+            context.getInput().releaseKey(InputConstants.KEY_LALT);
+            List<Piece> pieces = piecesAt(new BlockPos(x, -60, 3));
+            String name = lever ? "lever" : "button";
+            check("a " + name + " beside a lantern", pieces.size() == 2 && pieces.getFirst().state().is(Blocks.LANTERN), pieces);
+            command("item replace entity @a weapon.mainhand with air");
+            context.waitTicks(3);
+            click(x + 0.25, -59.9, 3.25);
+            check("the " + name + " powers the lamp under it", blockAt(lamp).contains("lit=true"), blockAt(lamp) + piecesAt(new BlockPos(x, -60, 3)));
+            if (lever) {
+                click(x + 0.25, -59.9, 3.25);
+            } else {
+                context.waitTicks(40);
+            }
+            check("and lets go of it", blockAt(lamp).contains("lit=false") && piecesAt(new BlockPos(x, -60, 3)).size() == 2,
+                    blockAt(lamp) + piecesAt(new BlockPos(x, -60, 3)));
+        }
+
+        // Dust on a slab in the same space carries power from a block on one side to a lamp on the other.
+        BlockPos onSlab = new BlockPos(57, -60, 3);
+        command("setblock 57 -60 3 oak_slab");
+        command("setblock 58 -60 3 redstone_lamp");
+        give("minecraft:redstone", 4);
+        stand(57.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(57.5, -59.5, 3.4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        List<Piece> dust = piecesAt(onSlab);
+        check("dust on a slab in one space", dust.size() == 2 && dust.getFirst().state().is(Blocks.REDSTONE_WIRE) && dust.getFirst().dy() == 8, dust);
+        command("setblock 56 -60 3 redstone_block");
+        context.waitTicks(6);
+        check("it carries power to a lamp", blockAt(new BlockPos(58, -60, 3)).contains("lit=true") && blockAt(onSlab).contains("power=15"),
+                blockAt(onSlab) + blockAt(new BlockPos(58, -60, 3)));
+        picture("dust-on-slab");
+
+        // A lever in the same space as dust powers that dust.
+        BlockPos both = new BlockPos(60, -60, 3);
+        command("setblock 60 -61 3 stone");
+        stand(60.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        give("minecraft:redstone", 2);
+        click(60.5, -60, 3.5);
+        give("minecraft:lever", 2);
+        click(60.25, -60, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(60.25, -59.9, 3.25);
+        check("a lever powers the dust in its own space", piecesAt(both).size() == 2 && blockAt(both).contains("power=15"),
+                blockAt(both) + piecesAt(both));
+
+        // With the world rule off, redstone only places the vanilla way.
+        game.getServer().runOnServer(server -> com.thenathe.joinery.config.ServerSettings.get().redstonePieces = false);
+        command("setblock 62 -61 3 stone");
+        command("setblock 62 -60 3 lantern");
+        give("minecraft:lever", 2);
+        stand(62.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(62.25, -60, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("no redstone in shared spaces while the rule is off", piecesAt(new BlockPos(62, -60, 3)).size() == 1, piecesAt(new BlockPos(62, -60, 3)));
+        game.getServer().runOnServer(server -> com.thenathe.joinery.config.ServerSettings.get().redstonePieces = true);
+    }
+
+    private String blockAt(BlockPos pos) {
+        return game.getServer().computeOnServer(server -> server.overworld().getBlockState(pos).toString());
     }
 
     /** A plant only goes where it grows. */

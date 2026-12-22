@@ -26,6 +26,9 @@ Without a key held or switched on, clicks place blocks as they always have.
   posts, four at most. Posts half a block apart share a rail, also from one space to the next, and an ordinary fence
   beside them joins the posts on its side. Plants only stand on the ground they grow on. Blocks that do something, such as levers and
   chests, can't share yet.
+- **Redstone.** Levers and buttons share a space and go on working: click the one you look at. Redstone dust shares
+  a space too, on a slab or under and around other pieces, and stays ordinary dust to the game and to mods that speed
+  redstone up. A lever or button powers dust in its own space. A world rule turns all of this off.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -54,6 +57,7 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 ## Known gaps
 
 - Pistons don't move shared spaces.
+- Redstone: no quarter-size dust, repeaters or comparators yet. Torches, repeaters, comparators and pressure plates can't share a space. Dust on a slab doesn't step down visibly to dust beside it. With Alternate Current, a lever doesn't power dust in its own space (untested).
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
 - A fence placed beside a space of corner posts afterwards may hold its arm the wrong way until something next to it changes.
 - The rails between corner posts are drawn only: they have no outline and don't block anything. Walls in quarters stand against each other without a rail.

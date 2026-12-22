@@ -111,6 +111,8 @@
     "joinery.setting.shared_spaces.description": "Lets players put several blocks in one space. Turning it off stops new ones; spaces already built stay as they are.",
     "joinery.setting.pieces_per_space": "Blocks per space",
     "joinery.setting.pieces_per_space.description": "The most blocks one space can hold. Fuller spaces that are already built stay as they are.",
+    "joinery.setting.redstone_pieces": "Redstone in shared spaces",
+    "joinery.setting.redstone_pieces.description": "Lets levers, buttons and redstone dust share a space and go on working there. Off, every redstone part only places the way it does without this mod. Ones already built stay as they are.",
     "joinery.setting.off_grid_mounts": "Frames and paintings off the grid",
     "joinery.setting.off_grid_mounts.description": "Lets players hang item frames and paintings anywhere on a surface, and paintings on floors and ceilings. Ones already hung stay up when this is off."
 }

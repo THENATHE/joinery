@@ -76,6 +76,41 @@ public final class CellChanges {
         }
     }
 
+    /**
+     * Lets the game act on one piece as the block it is: the piece is the block in the world for as long as that
+     * takes. Afterwards dust in the space is told, because a lever beside it may have switched.
+     */
+    public static <T> T actOnPiece(Level level, BlockPos pos, Piece piece, Supplier<T> action) {
+        focus(level, pos, piece);
+        try {
+            return action.get();
+        } finally {
+            settle(level, pos);
+            BlockState host = level.getBlockState(pos);
+            if (Sharing.mustBeHost(host)) {
+                level.neighborChanged(pos, host.getBlock(), null);
+            }
+        }
+    }
+
+    /** Passes a scheduled tick on to the piece it was meant for. Returns false when it is the host's own. */
+    public static boolean tickPiece(ServerLevel level, BlockPos pos, Block type) {
+        Cell cell = CellLevel.of(level).get(pos);
+        if (cell == null || level.getBlockState(pos).is(type)) {
+            return false;
+        }
+        for (Piece part : cell.parts()) {
+            if (part.state().is(type)) {
+                actOnPiece(level, pos, part, () -> {
+                    level.getBlockState(pos).tick(level, pos, level.getRandom());
+                    return null;
+                });
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Swaps one piece for another of the same size and place. */
     static void replacePart(ServerLevel level, BlockPos pos, Piece before, Piece after) {
         Cell cell = CellLevel.of(level).get(pos);

@@ -3,6 +3,7 @@ package com.thenathe.joinery.cells.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
+import com.thenathe.joinery.cells.CellSignals;
 import com.thenathe.joinery.cells.CopperParts;
 import com.thenathe.joinery.cells.Posts;
 import net.minecraft.core.BlockPos;
@@ -104,6 +105,26 @@ abstract class BlockStateBaseMixin {
         }
         Cell cell = CellLevel.find(level, pos);
         return cell != null && cell.host(state).isMoved();
+    }
+
+    @ModifyReturnValue(method = "getSignal", at = @At("RETURN"))
+    private int joinery$signalOfPieces(int signal, BlockGetter level, BlockPos pos, Direction direction) {
+        return Math.max(signal, CellSignals.ofParts(level, pos, direction, false));
+    }
+
+    @ModifyReturnValue(method = "getDirectSignal", at = @At("RETURN"))
+    private int joinery$directSignalOfPieces(int signal, BlockGetter level, BlockPos pos, Direction direction) {
+        return Math.max(signal, CellSignals.ofParts(level, pos, direction, true));
+    }
+
+    /** A block raised onto another piece of its space stands on that piece, whatever is under the space. */
+    @ModifyReturnValue(method = "canSurvive", at = @At("RETURN"))
+    private boolean joinery$standsOnPiece(boolean survives, LevelReader level, BlockPos pos) {
+        if (survives) {
+            return true;
+        }
+        Cell cell = CellLevel.find(level, pos);
+        return cell != null && cell.host(asState()).dy() != 0;
     }
 
     @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)

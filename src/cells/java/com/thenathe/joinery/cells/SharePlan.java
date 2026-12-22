@@ -66,7 +66,12 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         if (!ServerSettings.in(level).sharedSpaces) {
             return null;
         }
-        if (!(stack.getItem() instanceof BlockItem item) || !Sharing.canShare(item.getBlock().defaultBlockState())) {
+        if (!(stack.getItem() instanceof BlockItem item)) {
+            return null;
+        }
+        BlockState held = item.getBlock().defaultBlockState();
+        if (!Sharing.canShare(held) && !Sharing.mustBeHost(held)
+                || Sharing.isRedstone(held) && !ServerSettings.in(level).redstonePieces) {
             return null;
         }
         BlockPos inFront = targetOf(hit);
@@ -85,6 +90,16 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         BlockState existing = level.getBlockState(target);
         boolean empty = existing.canBeReplaced() && !Sharing.isStructural(existing) && CellLevel.find(level, target) == null;
         if (!empty && !Sharing.canShare(existing) && !Sharing.canBeCovered(existing)) {
+            return null;
+        }
+        BlockState held = item.getBlock().defaultBlockState();
+        boolean redstoneHere = !empty && (Sharing.isRedstone(existing) || CellLevel.find(level, target) != null
+                && CellLevel.find(level, target).parts().stream().anyMatch(part -> Sharing.isRedstone(part.state())));
+        if (redstoneHere && !ServerSettings.in(level).redstonePieces) {
+            return null;
+        }
+        // Dust has to be the block in the world, and so does whatever can't share: one space can't hold both.
+        if (!empty && Sharing.mustBeHost(held) && !Sharing.canShare(existing)) {
             return null;
         }
         Vec3 hitInCell = hit.getLocation().subtract(target.getX(), target.getY(), target.getZ());
@@ -113,7 +128,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
             return null;
         }
         // A block that does something stays the block in the world, and only takes a carpet.
-        boolean coverOnly = host != null && !Sharing.canShare(host.state());
+        boolean coverOnly = host != null && !Sharing.canShare(host.state()) && !Sharing.mustBeHost(host.state());
         return coverOnly && !isFlat(plan.piece.outline()) ? null : plan;
     }
 
@@ -224,7 +239,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         double height = 0;
         for (Piece piece : all(host, parts)) {
             VoxelShape shape = piece.outline();
-            if (!Sharing.isStructural(piece.state()) && !isFlat(shape)) {
+            if (!Sharing.isStructural(piece.state()) && !isFlat(shape) || Sharing.mustBeHost(piece.state())) {
                 continue;
             }
             double top = shape.max(Direction.Axis.Y, 0.5 + dx / 16.0, 0.5 + dz / 16.0);

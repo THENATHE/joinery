@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0+26.4
+
+- Levers and buttons work as pieces of a shared space.
+- Redstone dust shares a space: on a slab, under a top slab, around other pieces.
+- A world rule, "Redstone in shared spaces". Off, redstone parts only place the vanilla way.
+
 ## 0.3.1+26.4
 
 - Fence and pane posts in the quarters of a space join each other with rails, also across spaces, and join an ordinary fence beside them.
