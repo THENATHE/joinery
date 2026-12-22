@@ -2,6 +2,7 @@ package com.thenathe.joinery.api;
 
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
+import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.PieceDrawing;
 import java.util.ArrayList;
@@ -19,6 +20,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  *
  * <p>The world stores one block of a shared space, its host; the others are Joinery's. The calls take the host from
  * the caller, so a worker with its own copy of a chunk section never has to read the live level.
+ *
+ * <p>A space with quarter-size redstone has an invisible host, {@link #isSmallRedstonePort the port}, and pieces that
+ * {@link #sizeOf} tells apart from full-size ones.
  */
 public final class JoineryApi {
     private JoineryApi() {}
@@ -40,6 +44,33 @@ public final class JoineryApi {
     public static VoxelShape outlineAt(Level level, BlockPos pos, BlockState host) {
         Cell cell = CellLevel.find(level, pos);
         return cell == null ? null : cell.outline(host);
+    }
+
+    /**
+     * The outline of a shared space as it is in the world, or null when the block there is an ordinary one. Unlike
+     * {@link #outlineAt} it has the rails between fences, panes and walls that stand in quarters. It looks at the
+     * blocks around the space as well, so it is only for the thread that owns the level.
+     */
+    public static VoxelShape outlineWithRailsAt(Level level, BlockPos pos, BlockState host) {
+        Cell cell = CellLevel.find(level, pos);
+        return cell == null ? null : cell.outline(host, level, pos);
+    }
+
+    /**
+     * How large a block of a shared space is drawn: 0.5 for quarter-size dust, repeaters and comparators, whose block
+     * states are those of the full-size ones, and 1 for everything else. Half-size ones stand on the middle of their floor.
+     */
+    public static float sizeOf(SharedPiece piece) {
+        Piece asKept = new Piece(piece.state(), Math.round(piece.x() * 16), Math.round(piece.y() * 16), Math.round(piece.z() * 16));
+        return Mini.is(asKept) ? 0.5f : 1;
+    }
+
+    /**
+     * True for the block the world holds where a space has quarter-size redstone in it. It is the host of that space,
+     * draws nothing and has no shape of its own: everything there is to see is among the other pieces.
+     */
+    public static boolean isSmallRedstonePort(BlockState state) {
+        return Mini.isPort(state);
     }
 
     /** Layers of real snow Joinery keeps in a shared space, 1 to 8, or 0 for none. */

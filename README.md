@@ -27,7 +27,9 @@ Without a key held or switched on, clicks place blocks as they always have.
   also from one space to the next, and an ordinary fence beside them joins the posts on its side. The rails block the
   way like the arms of any fence. Walls in quarters join the same way, with each other and with an ordinary wall. Like
   any wall they are lower and thinner where they run straight on, and keep their posts at ends and corners. Plants only
-  stand on the ground they grow on. Blocks that hold or do something, such as chests, can't share yet.
+  stand on the ground they grow on. Candles and flower pots work as usual when you click them. Things stand on and
+  hang from a shared space as they would from its pieces. An explosion that takes one block of a space takes them all.
+  Blocks that hold or do something, such as chests or string, can't share yet.
 - **Redstone.** Levers and buttons share a space and go on working, on the floor, a wall or the ceiling: click the
   one you look at. Redstone dust shares a space too, on a slab or under and around other pieces, and stays ordinary
   dust to the game and to mods that speed redstone up. Dust on a slab runs down the step to dust beside it. A lever
@@ -45,7 +47,7 @@ Without a key held or switched on, clicks place blocks as they always have.
   small dust beside it. Full-size dust and small dust never power each other through a solid block, as dust never
   does. Small repeaters take their delay from clicking and can be locked from the side, and lock a full-size repeater
   beside them; small comparators compare, subtract and read a container or an item frame behind them. A repeater or
-  comparator that is waiting when the world is closed goes on from there. One setting switches between small and full size.
+  comparator that is waiting when the world is closed goes on from there. Water washes small redstone away. One setting switches between small and full size.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -77,6 +79,8 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 - Pistons don't move shared spaces.
 - Redstone: pressure plates and full-size repeaters and comparators can't share a space. A space takes full-size dust
   or small redstone, not both. A redstone torch beside dust or small redstone doesn't sparkle.
+- /clone, structure blocks and mods that copy blocks only copy one block of a shared space. The other pieces stay behind.
+- A fence in a quarter beside full-size dust can still be jumped over: the game only looks at the dust there.
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
 - Two walls in quarters and nothing else are both ends of a row, so they look like two posts side by side. A wall in a
   quarter doesn't join a pane or fence gate in a quarter or beside it.
@@ -86,7 +90,12 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 
 ## For other mods
 
-`com.thenathe.joinery.api.JoineryApi` says what is in a shared space. It is optional to use and safe from any thread.
+`com.thenathe.joinery.api.JoineryApi` says what is in a shared space. It is optional to use and safe from any thread,
+except for the outline with rails. A space with small redstone holds the invisible block `joinery:redstone_port` in the
+world; `isSmallRedstonePort` knows it, and `sizeOf` tells small pieces from full-size ones.
+
+A block placed into a shared space goes through Fabric's `UseBlockCallback` and the game's own `BlockItem.place`, so mods
+that protect land there need nothing extra.
 
 With [Jade](https://modrinth.com/mod/jade) installed, its box names the piece you are looking at in a shared space. Jade is optional.
 

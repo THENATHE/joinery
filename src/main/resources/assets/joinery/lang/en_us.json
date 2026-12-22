@@ -45,6 +45,7 @@
     "joinery.description.changed": "changed",
     "joinery.reset": "Reset",
     "joinery.reset.tooltip": "Put this back to its default",
+    "joinery.preset.sets": "Sets:",
     "joinery.items.count": "%s of %s on",
     "joinery.list.count": "%s types",
     "joinery.list.add": "Add",

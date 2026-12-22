@@ -8,6 +8,24 @@
 - Fixed: after a light mod was added to a world, lanterns that share a space stayed dark until something beside them changed.
 - Fixed: switching a lever in the space of dust with another source left the dust next to it dark.
 - Fixed: with Lithium or Alternate Current, full-size dust missed some levers and buttons that share a space nearby.
+- An explosion takes everything in a space, not just one block of it. Each piece drops as it does on its own.
+- Water washes small redstone away and leaves a slab that shares its space.
+- A candle in a shared space can be lit and put out, and a flower pot there takes and gives its plant.
+- Wooden shapes burn like the slab or stairs they are made from.
+- Two players can mine two pieces of one space at the same time. Cracks, sound and bits come from the piece being mined, also for others who watch.
+- Land protection and other mods are asked before a block goes into a shared space or a frame is hung off the grid. Such blocks count for statistics and advancements.
+- String no longer goes into a shared space, where it did nothing.
+- A player who becomes an operator can edit the world rules at once.
+- Large builds with many shared spaces load faster, and redstone near them costs less.
+- For other mods: `JoineryApi` tells small redstone from full size, names the block that stands for it, and has the outline with fence rails.
+- Fixed: torches, rails, lanterns, dust and frames on a shared space dropped when dust went in below or beside what held them. Things can also stand on two different slabs in one space.
+- Fixed: the second of two buttons of one kind in a space could leave the first pressed for good. Buttons stuck like that spring back when the world is loaded.
+- Fixed: mining a carpet under a bed, door or tall plant broke the other half.
+- Fixed: a space could stay changed, with dust that did nothing, when mining was broken off.
+- Fixed: water in a space was lost when a lever there was used or a carpet mined.
+- Fixed: fences and walls in a space with dust, small redstone or a slab could be jumped over.
+- Fixed: a copy of a space made with /clone or a structure block left an invisible obstacle.
+- Fixed: a torch beside dust at the edge of the loaded world kept loading chunks.
 
 ## 0.6.0+26.4
 
