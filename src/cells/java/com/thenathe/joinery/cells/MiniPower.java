@@ -1,6 +1,10 @@
 package com.thenathe.joinery.cells;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -15,7 +19,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 final class MiniPower {
     private MiniPower() {}
 
-    /** Power, zero to fifteen, a line gets from outside its network. */
+    /** Power, zero to fifteen, a line gets from outside its network, apart from full-size dust. */
     static int intoLine(ServerLevel level, Spot line) {
         BlockPos pos = line.pos();
         MiniLinks.View view = MiniLinks.View.of(level);
@@ -40,9 +44,9 @@ final class MiniPower {
     }
 
     /**
-     * What a block beside the space gives a line, as it would give full-size dust lying there. Full-size dust passes
-     * on one less than it has. A solid block passes on what powers it, but not what dust gave it: otherwise a line
-     * and the dust on the other side of a block would keep each other lit for ever.
+     * What a block beside the space gives a line, as it would give full-size dust lying there. A solid block passes
+     * on what powers it, but not what dust gave it: otherwise a line and the dust on the other side of a block would
+     * keep each other lit for ever. Full-size dust itself is counted by {@link #fromDust}.
      */
     private static int fromBlock(ServerLevel level, BlockPos pos, Direction towards) {
         if (!level.isLoaded(pos)) {
@@ -50,7 +54,7 @@ final class MiniPower {
         }
         BlockState state = level.getBlockState(pos);
         if (state.getBlock() instanceof RedstoneWireBlock) {
-            return towards.getAxis().isHorizontal() ? Math.max(0, state.getValue(RedstoneWireBlock.POWER) - 1) : 0;
+            return 0;
         }
         if (Mini.isPort(state)) {
             // Its small pieces are neighbours in the network; only its levers and buttons count as outside.
@@ -60,6 +64,86 @@ final class MiniPower {
             return strongPowerInto(level, pos);
         }
         return state.getSignal(level, pos, towards);
+    }
+
+    /**
+     * Power a line gets from full-size dust beside its space, which passes on one less than it has. With
+     * {@code standingAlone} the dust only counts for what it would have without any small line.
+     */
+    static int fromDust(ServerLevel level, Spot line, boolean standingAlone, Map<BlockPos, Integer> known) {
+        int power = 0;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = line.step(side).pos();
+            if (beside.equals(line.pos()) || !level.isLoaded(beside)) {
+                continue;
+            }
+            BlockState state = level.getBlockState(beside);
+            if (!(state.getBlock() instanceof RedstoneWireBlock) || state.getValue(RedstoneWireBlock.POWER) == 0) {
+                continue;
+            }
+            int dust = standingAlone ? known.computeIfAbsent(beside, pos -> dustWithoutLines(level, pos))
+                    : state.getValue(RedstoneWireBlock.POWER);
+            power = Math.max(power, dust - 1);
+        }
+        return power;
+    }
+
+    /**
+     * The strength full-size dust would have if no small line gave it any: what the blocks around it give, and
+     * around the dust it is joined to. Dust that a small line holds up must not hold that line up in turn, or the
+     * two would fade a step at a time once their source is gone.
+     */
+    static int dustWithoutLines(ServerLevel level, BlockPos dust) {
+        return PortBlock.withoutLines(() -> {
+            int power = 0;
+            Set<BlockPos> seen = new HashSet<>();
+            seen.add(dust);
+            List<BlockPos> ring = List.of(dust);
+            // Dust that many steps away gives that much less, so the search ends once nothing further can win.
+            for (int distance = 0; power < 15 - distance && !ring.isEmpty(); distance++) {
+                List<BlockPos> next = new ArrayList<>();
+                for (BlockPos pos : ring) {
+                    power = Math.max(power, ownPower(level, pos) - distance);
+                    for (BlockPos joined : joinedDust(level, pos)) {
+                        if (seen.add(joined)) {
+                            next.add(joined);
+                        }
+                    }
+                }
+                ring = next;
+            }
+            return power;
+        });
+    }
+
+    /** What a piece of full-size dust gets from everything but other dust. */
+    private static int ownPower(ServerLevel level, BlockPos pos) {
+        RedstoneWireBlock wire = (RedstoneWireBlock) level.getBlockState(pos).getBlock();
+        return Math.max(wire.getBlockSignal(level, pos), CellSignals.intoOwnSpace(level, pos));
+    }
+
+    /** The lit full-size dust a piece of dust takes power from, the way the game joins it: beside it, and a block up or down. */
+    private static List<BlockPos> joinedDust(ServerLevel level, BlockPos pos) {
+        List<BlockPos> joined = new ArrayList<>(4);
+        boolean coveredAbove = level.getBlockState(pos.above()).isRedstoneConductor(level, pos.above());
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = pos.relative(side);
+            if (!level.isLoaded(beside)) {
+                continue;
+            }
+            boolean solid = level.getBlockState(beside).isRedstoneConductor(level, beside);
+            for (BlockPos candidate : List.of(beside, solid ? beside.above() : beside.below())) {
+                boolean climbs = !candidate.equals(beside);
+                if (climbs && solid && coveredAbove) {
+                    continue;
+                }
+                BlockState state = level.getBlockState(candidate);
+                if (state.getBlock() instanceof RedstoneWireBlock && state.getValue(RedstoneWireBlock.POWER) > 0) {
+                    joined.add(candidate);
+                }
+            }
+        }
+        return joined;
     }
 
     private static int strongPowerInto(ServerLevel level, BlockPos block) {

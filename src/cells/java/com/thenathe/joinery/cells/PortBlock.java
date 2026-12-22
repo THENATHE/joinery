@@ -1,11 +1,14 @@
 package com.thenathe.joinery.cells;
 
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -20,6 +23,11 @@ import org.jspecify.annotations.Nullable;
  * It is deliberately not redstone dust, which those mods would take into their own wiring.
  */
 public final class PortBlock extends Block {
+    /** Set while full-size dust works out its own strength, where a mod has taken that over from the game. */
+    private static final ThreadLocal<Boolean> DUST_ASKS = ThreadLocal.withInitial(() -> false);
+    /** Set while this mod asks what full-size dust would get if no small line were there. */
+    private static final ThreadLocal<Boolean> LINES_SILENT = ThreadLocal.withInitial(() -> false);
+
     PortBlock(Properties properties) {
         super(properties);
     }
@@ -36,12 +44,49 @@ public final class PortBlock extends Block {
 
     @Override
     protected int getSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
-        return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), true);
+        return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), !LINES_SILENT.get());
     }
 
+    /**
+     * What the space gives a solid block beside it. Full-size dust on the other side of that block gets nothing
+     * from a small line this way, just as it gets nothing from other dust through a block.
+     */
     @Override
     protected int getDirectSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
-        return getSignal(state, level, pos, direction);
+        boolean lines = !LINES_SILENT.get() && !dustIsAsking();
+        return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), lines);
+    }
+
+    /** The game's own dust stops giving signals while it asks what powers it; that is how it is known to be asking. */
+    private static boolean dustIsAsking() {
+        return DUST_ASKS.get() || !Blocks.REDSTONE_WIRE.defaultBlockState().isSignalSource();
+    }
+
+    /** Asks something on behalf of full-size dust that is working out its strength. */
+    public static <T> T whileDustAsks(Supplier<T> question) {
+        boolean before = DUST_ASKS.get();
+        DUST_ASKS.set(true);
+        try {
+            return question.get();
+        } finally {
+            DUST_ASKS.set(before);
+        }
+    }
+
+    /** For a mod whose own wiring can only be marked where it starts and ends asking. */
+    public static void dustAsks(boolean asking) {
+        DUST_ASKS.set(asking);
+    }
+
+    /** Asks something as if no small line gave any power. */
+    static int withoutLines(IntSupplier question) {
+        boolean before = LINES_SILENT.get();
+        LINES_SILENT.set(true);
+        try {
+            return question.getAsInt();
+        } finally {
+            LINES_SILENT.set(before);
+        }
     }
 
     @Override

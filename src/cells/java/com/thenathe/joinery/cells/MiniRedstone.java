@@ -2,6 +2,7 @@ package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.cells.MiniDiodes.RepeaterStep;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,6 +40,7 @@ public final class MiniRedstone {
     private static final class State {
         final Set<BlockPos> touched = new LinkedHashSet<>();
         final Set<BlockPos> loaded = new LinkedHashSet<>();
+        final Set<BlockPos> lowered = new LinkedHashSet<>();
         final MiniTicks<Spot> ticks = new MiniTicks<>();
         boolean running;
     }
@@ -64,6 +66,12 @@ public final class MiniRedstone {
             List<BlockPos> loaded = List.copyOf(state.loaded);
             state.loaded.clear();
             loaded.forEach(pos -> touched(level, pos));
+        }
+        if (!state.lowered.isEmpty()) {
+            // By now the full-size dust around a network that was let down has settled too.
+            List<BlockPos> lowered = List.copyOf(state.lowered);
+            state.lowered.clear();
+            lowered.forEach(pos -> touched(level, pos));
         }
         for (Spot spot : state.ticks.takeDue(level.getGameTime())) {
             if (level.isLoaded(spot.pos())) {
@@ -166,32 +174,17 @@ public final class MiniRedstone {
 
     private static void settleLines(ServerLevel level, List<Spot> starts) {
         MiniLinks.View view = MiniLinks.View.of(level);
-        Map<Spot, Integer> changes = WirePass.settle(new WirePass.Net<>() {
-            @Override
-            public List<Spot> neighbours(Spot line) {
-                List<Spot> joined = new ArrayList<>(4);
-                for (Direction side : Direction.Plane.HORIZONTAL) {
-                    for (Spot next : MiniLinks.beside(view, line, side)) {
-                        if (Mini.isWire(MiniLinks.at(view, next))) {
-                            joined.add(next);
-                        }
-                    }
-                }
-                return joined;
-            }
-
-            @Override
-            public int strength(Spot line) {
-                return MiniLinks.at(view, line).data();
-            }
-
-            @Override
-            public int outside(Spot line) {
-                return 2 * MiniPower.intoLine(level, line);
-            }
-        }, starts, Mini.MOST);
+        Lines lines = new Lines(level, view, false);
+        Map<Spot, Integer> changes = WirePass.settle(lines, starts, Mini.MOST);
         if (changes.isEmpty()) {
             return;
+        }
+        boolean falls = changes.entrySet().stream().anyMatch(change -> change.getValue() < lines.strength(change.getKey()));
+        if (falls && lines.drawsFromDust) {
+            // A network that loses strength may only be held up by full-size dust that it lights itself. It is let
+            // down to what it has without such dust, and looked at once more when the dust has had its turn.
+            changes = WirePass.settle(new Lines(level, view, true), starts, Mini.MOST);
+            starts.forEach(start -> state(level).lowered.add(start.pos()));
         }
 
         // Each space is written once, whatever number of its lines changed.
@@ -232,6 +225,46 @@ public final class MiniRedstone {
                     }
                 }
             }
+        }
+    }
+
+    /** The small lines of a level as a network, with the power each gets from outside it. */
+    private static final class Lines implements WirePass.Net<Spot> {
+        private final ServerLevel level;
+        private final MiniLinks.View view;
+        private final boolean dustStandingAlone;
+        private final Map<BlockPos, Integer> dustAlone = new HashMap<>();
+        boolean drawsFromDust;
+
+        Lines(ServerLevel level, MiniLinks.View view, boolean dustStandingAlone) {
+            this.level = level;
+            this.view = view;
+            this.dustStandingAlone = dustStandingAlone;
+        }
+
+        @Override
+        public List<Spot> neighbours(Spot line) {
+            List<Spot> joined = new ArrayList<>(4);
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                for (Spot next : MiniLinks.beside(view, line, side)) {
+                    if (Mini.isWire(MiniLinks.at(view, next))) {
+                        joined.add(next);
+                    }
+                }
+            }
+            return joined;
+        }
+
+        @Override
+        public int strength(Spot line) {
+            return MiniLinks.at(view, line).data();
+        }
+
+        @Override
+        public int outside(Spot line) {
+            int dust = MiniPower.fromDust(level, line, dustStandingAlone, dustAlone);
+            drawsFromDust |= dust > 0;
+            return 2 * Math.max(dust, MiniPower.intoLine(level, line));
         }
     }
 
