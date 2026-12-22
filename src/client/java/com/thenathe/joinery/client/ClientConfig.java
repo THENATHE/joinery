@@ -34,6 +34,8 @@ public final class ClientConfig {
     public GhostWhen ghostShapes = GhostWhen.PLACING;
     public GhostWhen ghostBlocks = GhostWhen.PLACING;
     public GhostWhen ghostMounts = GhostWhen.PLACING;
+    /** Shows the ghost of everything that is held, with shared placing on or off. Clicks do what they always do. */
+    public boolean visualHelper = false;
     public boolean keepToggle = false;
     /** Puts a block anywhere there is room in the space that was clicked, without aiming at a quarter of it. */
     public boolean autoPlace = false;
@@ -57,6 +59,15 @@ public final class ClientConfig {
 
     float ghostAlpha() {
         return ghostStrength / 100f;
+    }
+
+    boolean showsGhosts() {
+        return ghost || visualHelper;
+    }
+
+    /** The choice for one kind of thing as it counts now: the visual building helper goes before all of them. */
+    GhostWhen inForce(GhostWhen chosen) {
+        return visualHelper ? GhostWhen.ALWAYS : chosen;
     }
 
     ShapeStacks.Coverage toBlocksCoverage() {

@@ -28,6 +28,7 @@ public final class JoineryClient implements ClientModInitializer {
     private static final KeyMapping SHARE_TOGGLE = key("share_toggle", InputConstants.KEY_J);
     private static final KeyMapping SHAPE = key("shape", InputConstants.KEY_V);
     private static final KeyMapping TO_BLOCKS = key("to_blocks", InputConstants.KEY_B);
+    private static final KeyMapping VISUAL_HELPER = key("visual_helper", InputConstants.UNKNOWN.getValue());
     private static final KeyMapping SETTINGS = key("settings", InputConstants.UNKNOWN.getValue());
 
     private static boolean shareToggled;
@@ -42,6 +43,7 @@ public final class JoineryClient implements ClientModInitializer {
         KeyMappingHelper.registerKeyMapping(SHARE_TOGGLE);
         KeyMappingHelper.registerKeyMapping(SHAPE);
         KeyMappingHelper.registerKeyMapping(TO_BLOCKS);
+        KeyMappingHelper.registerKeyMapping(VISUAL_HELPER);
         KeyMappingHelper.registerKeyMapping(SETTINGS);
         ClientTickEvents.END_CLIENT_TICK.register(JoineryClient::tick);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -78,6 +80,12 @@ public final class JoineryClient implements ClientModInitializer {
         while (SHARE_TOGGLE.consumeClick()) {
             shareToggled = !shareToggled;
             client.player.sendOverlayMessage(Component.translatable(shareToggled ? "joinery.placing.on" : "joinery.placing.off"));
+        }
+        while (VISUAL_HELPER.consumeClick()) {
+            ClientConfig config = ClientConfig.get();
+            config.visualHelper = !config.visualHelper;
+            ClientConfig.save();
+            client.player.sendOverlayMessage(Component.translatable(config.visualHelper ? "joinery.visual_helper.on" : "joinery.visual_helper.off"));
         }
         while (TO_BLOCKS.consumeClick()) {
             ClientPlayNetworking.send(new ShapeNetworking.AllToBlocks(ClientConfig.get().toBlocksCoverage()));

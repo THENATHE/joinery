@@ -37,6 +37,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Shows where the held block would go, and places it there. */
 public final class PlacementGhost {
+    private static List<GhostPart> shown = List.of();
+
     private PlacementGhost() {}
 
     /** The shared placement a click would make now, or null when the click should act as it normally does. */
@@ -81,35 +83,33 @@ public final class PlacementGhost {
         ClientConfig config = ClientConfig.get();
         BlockState state = item.getBlock().defaultBlockState();
         if (Sharing.isStructural(state)) {
-            return config.ghostShapes;
+            return config.inForce(config.ghostShapes);
         }
-        return Sharing.canShare(state) ? config.ghostSmall : config.ghostBlocks;
+        return config.inForce(Sharing.canShare(state) ? config.ghostSmall : config.ghostBlocks);
     }
 
-    /** Where the game itself would put the held block: the ghost for a click that isn't a shared one. */
-    private static Piece ordinaryPlacement(LocalPlayer player, InteractionHand hand, BlockHitResult hit, BlockPos.MutableBlockPos at) {
+    /** What the game itself would put down for the held block: the ghost for a click that isn't a shared one. */
+    private static List<GhostPart> ordinaryPlacement(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
         ItemStack stack = player.getItemInHand(hand);
         if (player.isSpectator() || !player.mayBuild() || hit.getType() != HitResult.Type.BLOCK) {
-            return null;
+            return List.of();
         }
         BlockPlaceContext context = new BlockPlaceContext(player, hand, stack, hit);
         if (!context.canPlace()) {
-            return null;
+            return List.of();
+        }
+        // Scaffolding goes on at the end of the row that was clicked.
+        context = ((BlockItem) stack.getItem()).updatePlacementContext(context);
+        if (context == null) {
+            return List.of();
         }
         BlockState state = ((BlockItemInvoker) stack.getItem()).joinery$getPlacementState(context);
-        if (state == null) {
-            return null;
-        }
-        at.set(context.getClickedPos());
-        // A flower is drawn where the game will shift it to.
-        Vec3 shift = state.getOffset(at);
-        return new Piece(state, (int) Math.round(shift.x * 16), (int) Math.round(shift.y * 16), (int) Math.round(shift.z * 16));
+        return state == null ? List.of() : GhostPart.placedBy(state, context.getClickedPos());
     }
 
-    static void submit(LevelSubmitContext context) {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player == null || !ClientConfig.get().ghost || !(client.hitResult instanceof BlockHitResult hit)) {
-            return;
+    private static List<GhostPart> find(Minecraft client) {
+        if (client.player == null || !ClientConfig.get().showsGhosts() || !(client.hitResult instanceof BlockHitResult hit)) {
+            return List.of();
         }
         for (InteractionHand hand : InteractionHand.values()) {
             GhostWhen when = ghostFor(client.player.getItemInHand(hand));
@@ -118,18 +118,26 @@ public final class PlacementGhost {
             }
             SharePlan plan = plan(client.player, hand, hit);
             if (plan != null) {
-                draw(context, plan.pos(), plan.piece());
-                return;
+                return List.of(new GhostPart(plan.pos(), plan.piece()));
             }
             if (when == GhostWhen.ALWAYS || JoineryClient.isSharing()) {
-                BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-                Piece piece = ordinaryPlacement(client.player, hand, hit, at);
-                if (piece != null) {
-                    draw(context, at, piece);
-                    return;
+                List<GhostPart> parts = ordinaryPlacement(client.player, hand, hit);
+                if (!parts.isEmpty()) {
+                    return parts;
                 }
             }
         }
+        return List.of();
+    }
+
+    static void submit(LevelSubmitContext context) {
+        shown = find(Minecraft.getInstance());
+        shown.forEach(part -> draw(context, part.pos(), part.piece()));
+    }
+
+    /** What the ghost showed in the last frame. */
+    public static List<GhostPart> shown() {
+        return shown;
     }
 
     private static void draw(LevelSubmitContext context, BlockPos pos, Piece piece) {

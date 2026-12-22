@@ -65,6 +65,7 @@ public final class JoinerySettings {
                 .add(toggle("ghost", defaults.ghost, () -> config.ghost, value -> config.ghost = value))
                 .add(Setting.slider("ghost_strength", defaults.ghostStrength, ClientConfig.LEAST_GHOST_STRENGTH, 100, 5,
                         value -> Component.literal(value + "%"), () -> config.ghostStrength, value -> config.ghostStrength = value))
+                .add(toggle("visual_helper", defaults.visualHelper, () -> config.visualHelper, value -> config.visualHelper = value))
                 .note("ghost_when")
                 .add(ghostWhen("ghost_small", defaults.ghostSmall, () -> config.ghostSmall, value -> config.ghostSmall = value))
                 .add(ghostWhen("ghost_shapes", defaults.ghostShapes, () -> config.ghostShapes, value -> config.ghostShapes = value))
