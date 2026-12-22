@@ -77,17 +77,19 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 
 ## Known gaps
 
-- Pistons don't move shared spaces.
-- Redstone: pressure plates and full-size repeaters and comparators can't share a space. A space takes full-size dust
-  or small redstone, not both. A redstone torch beside dust or small redstone doesn't sparkle.
+- Redstone: pressure plates and full-size repeaters and comparators can't share a space; the small repeater and
+  comparator are there for that. A space takes full-size dust or small redstone, not both. A redstone torch beside
+  dust or small redstone doesn't sparkle.
 - /clone, structure blocks and mods that copy blocks only copy one block of a shared space. The other pieces stay behind.
 - A fence in a quarter beside full-size dust can still be jumped over: the game only looks at the dust there.
-- LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
 - Two walls in quarters and nothing else are both ends of a row, so they look like two posts side by side. A wall in a
   quarter doesn't join a pane or fence gate in a quarter or beside it.
 - The always-on ghost outlines a painting hung the ordinary way at its size when you picked one. Left on Auto it
   outlines the face you click, because the game only picks the painting when it is hung.
-- Not built: real snow in shared spaces, fences passing through slabs, Iris support.
+
+Probably eventually, not now: real snow in shared spaces, fences passing through slabs, Iris support.
+
+Not planned: pistons moving shared spaces.
 
 ## For other mods
 
