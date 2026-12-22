@@ -22,6 +22,7 @@ public final class CellStore {
     private final AtomicLongArray filter = new AtomicLongArray(FILTER_BITS / 64);
     private final Set<Long> aging = ConcurrentHashMap.newKeySet();
     private final Set<Long> copper = ConcurrentHashMap.newKeySet();
+    private final Set<Long> torches = ConcurrentHashMap.newKeySet();
     /** Set while this mod itself changes a host block, so the change isn't taken for someone else's. */
     boolean changing;
 
@@ -44,6 +45,7 @@ public final class CellStore {
             cells.remove(pos);
             aging.remove(pos);
             copper.remove(pos);
+            torches.remove(pos);
             return;
         }
         cells.put(pos, cell);
@@ -57,6 +59,11 @@ public final class CellStore {
         } else {
             copper.remove(pos);
         }
+        if (cell.parts().stream().anyMatch(part -> Sharing.isTorch(part.state()))) {
+            torches.add(pos);
+        } else {
+            torches.remove(pos);
+        }
         int bit = bit(pos);
         filter.getAndUpdate(bit >> 6, word -> word | 1L << bit);
     }
@@ -64,6 +71,11 @@ public final class CellStore {
     /** Where copper waits to age in a piece the game itself doesn't tick. */
     Set<Long> aging() {
         return aging;
+    }
+
+    /** Where a redstone torch shares a space without being the block in the world. */
+    Set<Long> torches() {
+        return torches;
     }
 
     /** True when a piece the game doesn't see as a block is copper that counts for the ageing of copper at this place. */

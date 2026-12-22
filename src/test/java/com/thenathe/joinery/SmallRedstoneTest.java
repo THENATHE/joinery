@@ -305,6 +305,17 @@ class SmallRedstoneTest {
     }
 
     @Test
+    void aTorchBesideSmallRedstoneIsKeptAndLightsThePort() {
+        Piece line = new Piece(Blocks.REDSTONE_WIRE.defaultBlockState(), -4, 0, -4, 30);
+        Piece torch = new Piece(Blocks.REDSTONE_TORCH.defaultBlockState(), 4, 0, 4);
+        Cell cell = new Cell(0, 0, 0, List.of(line, torch));
+        Cell read = Cell.CODEC.parse(JsonOps.INSTANCE, Cell.CODEC.encodeStart(JsonOps.INSTANCE, cell).getOrThrow()).getOrThrow();
+        assertEquals(cell.parts(), read.parts());
+        assertEquals(7, read.partsLight());
+        assertFalse(Mini.is(torch));
+    }
+
+    @Test
     void smallPiecesKeepToTheirQuarterAndSurviveSaving() {
         BlockState dust = Blocks.REDSTONE_WIRE.defaultBlockState();
         Piece small = new Piece(dust, 4, 8, -4, 17);

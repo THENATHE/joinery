@@ -35,6 +35,7 @@ public final class Cells implements ModInitializer {
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> CellLevel.of(level).removeChunk(chunk.getPos()));
         ServerTickEvents.END_LEVEL_TICK.register(Cells::settleOrphans);
         ServerTickEvents.END_LEVEL_TICK.register(Cells::lightLoaded);
+        ServerTickEvents.END_LEVEL_TICK.register(SharedTorches::tick);
         ServerTickEvents.END_LEVEL_TICK.register(CopperParts::tick);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             ORPHANED.clear();
@@ -76,12 +77,13 @@ public final class Cells implements ModInitializer {
     }
 
     /**
-     * Something changed beside a block. In a shared space a piece may have lost the floor or wall that held it; the
-     * game only asks that of the block in the world.
+     * Something changed beside a block. In a shared space a piece may have lost the floor or wall that held it, or a
+     * torch may have to switch; the game only asks that of the block in the world.
      */
     public static void onNeighbourChanged(Level level, BlockPos pos) {
         if (level instanceof ServerLevel serverLevel && CellLevel.of(level).get(pos) != null) {
             DISTURBED.computeIfAbsent(serverLevel, key -> new LinkedHashSet<>()).add(pos.immutable());
+            SharedTorches.look(serverLevel, pos);
         }
     }
 

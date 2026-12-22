@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
+import net.minecraft.world.level.block.RedstoneWallTorchBlock;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
@@ -46,8 +47,9 @@ public final class Sharing {
     public static final TagKey<Block> NEVER = TagKey.create(Registries.BLOCK, Shapes.id("cannot_share"));
 
     /**
-     * ScalableLux and Starlight work out light themselves and only ask the block in the world how bright it is. With
-     * one of them the brightest piece of a space is made that block, so a lantern beside a slab still gives light.
+     * ScalableLux and Starlight work out light themselves and only ask the block in the world how bright it is. They
+     * are told about the other pieces where they ask. In case a later version of them asks elsewhere, the brightest
+     * piece of a space is made that block as well.
      */
     static final boolean LIGHT_FROM_HOST_ONLY = FabricLoader.getInstance().isModLoaded("scalablelux")
             || FabricLoader.getInstance().isModLoaded("starlight");
@@ -72,10 +74,18 @@ public final class Sharing {
 
     /**
      * Redstone dust shares a space, but only as the block in the world: the game's wiring, and mods that replace it,
-     * find dust by looking at the world. A redstone torch does too, because it has to hear what happens around it.
+     * find dust by looking at the world.
      */
     public static boolean mustBeHost(BlockState state) {
-        return state.getBlock() instanceof RedstoneWireBlock || state.getBlock() instanceof RedstoneTorchBlock;
+        return state.getBlock() instanceof RedstoneWireBlock;
+    }
+
+    /**
+     * A redstone torch is the block in the world where it can be, and the game runs it. Where dust or small redstone
+     * needs that place, it is a piece beside them.
+     */
+    public static boolean isTorch(BlockState state) {
+        return state.getBlock() instanceof RedstoneTorchBlock;
     }
 
     /**
@@ -84,7 +94,7 @@ public final class Sharing {
      */
     public static boolean hangsOnNeighbour(BlockState state) {
         return state.getValueOrElse(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR) != AttachFace.FLOOR
-                || state.getBlock() instanceof WallTorchBlock;
+                || state.getBlock() instanceof WallTorchBlock || state.getBlock() instanceof RedstoneWallTorchBlock;
     }
 
     /** Anything that gives or carries a redstone signal. One world rule keeps all of it out of shared spaces. */
