@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0+26.4
+
+- Small redstone climbs half a block, onto a slab or carpet, with a drawn riser.
+- Full-size dust and small lines meet the way dust meets dust: nothing is powered through a block, and dust goes dark at once when its line does.
+- A small repeater's wait is saved with the world. Small repeaters and comparators lock a full-size repeater; small comparators read item frames.
+- A space with small redstone gives the light of its brightest piece, also with ScalableLux.
+- Full-size dust on a slab draws its step down to dust beside it.
+- A piece drops when the block it is attached to goes. Levers and buttons on walls and ceilings share a space. A redstone torch shares a space.
+- A fence placed beside corner posts takes its arm at once. Rails between posts have an outline and block movement.
+- The always-on ghost outlines paintings hung the ordinary way.
+- Tested with every combination of Lithium and Alternate Current.
+
 ## 0.5.0+26.4
 
 - Small redstone: with shared placing on, dust, repeaters and comparators go into a quarter of a space at half size and work there, on Joinery's own wiring.
