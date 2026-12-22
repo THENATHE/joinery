@@ -37,6 +37,8 @@ public final class ClientConfig {
     public boolean keepToggle = false;
     /** Puts a block anywhere there is room in the space that was clicked, without aiming at a quarter of it. */
     public boolean autoPlace = false;
+    /** With shared placing on, dust, repeaters and comparators go into a quarter at half size. */
+    public boolean smallRedstone = true;
     /** In sixteenths of a block. */
     public int mountStep = 4;
 

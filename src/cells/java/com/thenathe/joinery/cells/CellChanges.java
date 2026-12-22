@@ -3,6 +3,7 @@ package com.thenathe.joinery.cells;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -10,6 +11,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
@@ -36,28 +38,36 @@ public final class CellChanges {
             pieces.addFirst(plan.host());
         }
         pieces.add(plan.piece());
-        write(level, plan.pos(), pieces, bestHost(pieces), Block.UPDATE_ALL);
+        write(level, plan.pos(), pieces, null, Block.UPDATE_ALL);
+        redstoneChanged(level, plan.pos(), Mini.hasAny(pieces));
     }
 
     /** Makes one piece the host without telling the neighbours; nothing about the space looks different. */
     public static void focus(Level level, BlockPos pos, Piece piece) {
         BlockState host = level.getBlockState(pos);
         Cell cell = CellLevel.of(level).get(pos);
-        if (cell == null || !cell.parts().contains(piece)) {
+        if (cell == null) {
             return;
         }
-        write(level, pos, cell.pieces(host), piece, QUIET);
+        // A small line changes strength all the time; the one the player meant is the one standing in that place.
+        Piece meant = cell.parts().contains(piece) ? piece : cell.parts().stream()
+                .filter(part -> Mini.is(part) && Spot.of(pos, piece).holds(part) && part.state().is(piece.state().getBlock()))
+                .findFirst().orElse(null);
+        if (meant != null) {
+            write(level, pos, cell.pieces(host), meant, QUIET);
+        }
     }
 
     /** Puts the largest piece back as host, after mining one was given up. */
     public static void settle(Level level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
         if (cell != null) {
-            List<Piece> pieces = cell.pieces(level.getBlockState(pos));
-            Piece best = bestHost(pieces);
-            if (best != pieces.getFirst()) {
-                write(level, pos, pieces, best, QUIET);
+            List<Piece> pieces = Mini.withPort(cell.pieces(level.getBlockState(pos)));
+            if (pieces.isEmpty() || bestHost(pieces) != pieces.getFirst()) {
+                write(level, pos, pieces, null, QUIET);
             }
+            // A small piece that was the host for a moment has forgotten its strength.
+            redstoneChanged(level, pos, Mini.hasAny(pieces));
         }
     }
 
@@ -91,6 +101,30 @@ public final class CellChanges {
                 level.neighborChanged(pos, host.getBlock(), null);
             }
         }
+    }
+
+    /** Lets the small redstone in and around a space look again, after pieces came or went or a lever was switched. */
+    private static void redstoneChanged(Level level, BlockPos pos, boolean hasSmallRedstone) {
+        if (hasSmallRedstone && level instanceof ServerLevel serverLevel) {
+            MiniRedstone.spaceChanged(serverLevel, pos);
+        }
+    }
+
+    /** Puts changed pieces in the place of the ones they were, without touching the block in the world. */
+    static void swapParts(ServerLevel level, BlockPos pos, Map<Piece, Piece> swaps) {
+        CellStore store = CellLevel.of(level);
+        Cell cell = store.get(pos);
+        if (cell == null) {
+            return;
+        }
+        BlockState hostState = level.getBlockState(pos);
+        Piece host = cell.host(hostState);
+        List<Piece> parts = new ArrayList<>(cell.parts());
+        parts.replaceAll(part -> swaps.getOrDefault(part, part));
+        Cell changed = new Cell(host.dx(), host.dy(), host.dz(), parts);
+        store.put(pos.asLong(), changed);
+        CellStorage.save(level, pos);
+        CellNetworking.sendUpdate(level, pos, hostState, changed);
     }
 
     /** Passes a scheduled tick on to the piece it was meant for. Returns false when it is the host's own. */
@@ -132,6 +166,28 @@ public final class CellChanges {
         boolean free = now.isAir() || now.liquid();
         List<Piece> standing = new ArrayList<>(free ? cell.parts() : List.of());
         List<Piece> falling = new ArrayList<>(free ? List.of() : cell.parts());
+        boolean hadSmallRedstone = Mini.hasAny(cell.parts());
+        if (now.liquid()) {
+            // Water washes small redstone away as it does the full-size kind.
+            standing.removeIf(Mini::is);
+            cell.parts().stream().filter(Mini::is).forEach(falling::add);
+        }
+        falling.addAll(takeUnsupported(level, pos, standing));
+        standing = new ArrayList<>(Mini.withPort(standing));
+        if (standing.isEmpty()) {
+            forget(level, pos);
+        } else {
+            write(level, pos, standing, null, Block.UPDATE_ALL);
+        }
+        if (level instanceof ServerLevel) {
+            falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
+        }
+        redstoneChanged(level, pos, hadSmallRedstone);
+    }
+
+    /** Takes out every piece that has nothing to stand on, also those that stood on one of the others. */
+    private static List<Piece> takeUnsupported(Level level, BlockPos pos, List<Piece> standing) {
+        List<Piece> falling = new ArrayList<>();
         boolean changed = true;
         while (changed) {
             changed = false;
@@ -143,12 +199,22 @@ public final class CellChanges {
                 }
             }
         }
-        if (standing.isEmpty()) {
-            forget(level, pos);
-        } else {
-            write(level, pos, standing, bestHost(standing), Block.UPDATE_ALL);
+        return falling;
+    }
+
+    /**
+     * Drops what has lost its footing in a space with small redstone. The port that is the block in the world there
+     * stands anywhere, so the game never breaks it the way it breaks a lantern whose floor is gone.
+     */
+    static void dropUnsupported(ServerLevel level, BlockPos pos) {
+        Cell cell = CellLevel.of(level).get(pos);
+        if (cell == null) {
+            return;
         }
-        if (level instanceof ServerLevel) {
+        List<Piece> standing = new ArrayList<>(cell.pieces(level.getBlockState(pos)));
+        List<Piece> falling = takeUnsupported(level, pos, standing);
+        if (!falling.isEmpty()) {
+            write(level, pos, standing, null, Block.UPDATE_ALL);
             falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
         }
     }
@@ -168,8 +234,10 @@ public final class CellChanges {
 
     private static Piece bestHost(List<Piece> pieces) {
         return pieces.stream().max(Comparator
+                // Small redstone is only heard by the rest of the world through its port.
+                .<Piece>comparingInt(piece -> Mini.isPort(piece.state()) ? 1 : 0)
                 // A block that does something only goes on doing it as the block in the world.
-                .<Piece>comparingInt(piece -> Sharing.canShare(piece.state()) ? 0 : 1)
+                .thenComparingInt(piece -> Sharing.canShare(piece.state()) ? 0 : 1)
                 .thenComparingInt(piece -> Sharing.LIGHT_FROM_HOST_ONLY ? piece.state().getLightEmission() : 0)
                 .thenComparingInt(piece -> piece.dy() == 0 ? 1 : 0)
                 .thenComparingDouble(piece -> volume(piece.collision()))
@@ -181,7 +249,14 @@ public final class CellChanges {
         return shape.toAabbs().stream().mapToDouble(box -> box.getXsize() * box.getYsize() * box.getZsize()).sum();
     }
 
-    private static void write(Level level, BlockPos pos, List<Piece> pieces, Piece host, int flags) {
+    /** Writes a space from its pieces. With no host named, the piece that suits best becomes it. */
+    private static void write(Level level, BlockPos pos, List<Piece> pieces, Piece chosenHost, int flags) {
+        pieces = Mini.withPort(pieces);
+        if (pieces.isEmpty()) {
+            apply(level, pos, Blocks.AIR.defaultBlockState(), null, flags);
+            return;
+        }
+        Piece host = chosenHost != null ? chosenHost : bestHost(pieces);
         boolean water = level.getFluidState(pos).isSourceOfType(Fluids.WATER);
         List<Piece> parts = new ArrayList<>(pieces);
         parts.remove(host);

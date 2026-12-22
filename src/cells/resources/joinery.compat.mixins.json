@@ -1,0 +1,10 @@
+{
+    "required": false,
+    "package": "com.thenathe.joinery.cells.compat",
+    "compatibilityLevel": "JAVA_25",
+    "mixins": [
+        "AlternateCurrentNodeAccessor",
+        "AlternateCurrentWireHandlerMixin"
+    ],
+    "injectors": { "defaultRequire": 0 }
+}

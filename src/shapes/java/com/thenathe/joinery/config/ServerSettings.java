@@ -25,7 +25,10 @@ public final class ServerSettings {
     public boolean sharedSpaces = true;
     public int piecesPerSpace = MOST_PIECES;
     public boolean offGridMounts = true;
-    /** Levers, buttons and redstone dust in shared spaces. Off, every redstone part only places as in vanilla. */
+    /**
+     * Levers, buttons and redstone dust in shared spaces, and quarter-size dust, repeaters and comparators. Off, every
+     * redstone part only places as in vanilla.
+     */
     public boolean redstonePieces = true;
 
     public static ServerSettings get() {

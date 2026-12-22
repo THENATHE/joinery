@@ -85,6 +85,11 @@
     "joinery.setting.ghost_blocks.description": "Whole blocks and everything else that can't share a space. With shared placing: only while the key is held or switched on. Always: for every click.",
     "joinery.setting.ghost_mounts": "Frames and paintings",
     "joinery.setting.ghost_mounts.description": "Item frames and paintings. With shared placing: only while the key is held or switched on. Always: also where an ordinary click would hang a frame. A painting has no outline then, because the game picks its size.",
+    "block.joinery.redstone_port": "Small Redstone",
+    "joinery.setting.small_redstone": "Redstone with shared placing",
+    "joinery.setting.small_redstone.description": "Small: redstone dust, repeaters and comparators go into the quarter you aim at, at half size, and work there. Full size: dust takes the whole space as usual, and repeaters and comparators only place the normal way.",
+    "joinery.small_redstone.small": "Small",
+    "joinery.small_redstone.full": "Full size",
     "joinery.setting.auto_place": "Place anywhere in the space",
     "joinery.setting.auto_place.description": "With shared placing on, a click on a space puts the block wherever there is room in it. Off: the block goes to the quarter you aim at.",
     "joinery.setting.ghost_strength": "Ghost strength",
@@ -112,7 +117,7 @@
     "joinery.setting.pieces_per_space": "Blocks per space",
     "joinery.setting.pieces_per_space.description": "The most blocks one space can hold. Fuller spaces that are already built stay as they are.",
     "joinery.setting.redstone_pieces": "Redstone in shared spaces",
-    "joinery.setting.redstone_pieces.description": "Lets levers, buttons and redstone dust share a space and go on working there. Off, every redstone part only places the way it does without this mod. Ones already built stay as they are.",
+    "joinery.setting.redstone_pieces.description": "Lets levers, buttons and redstone dust share a space and go on working there, and lets dust, repeaters and comparators be placed at quarter size. Off, every redstone part only places the way it does without this mod. Ones already built stay as they are.",
     "joinery.setting.off_grid_mounts": "Frames and paintings off the grid",
     "joinery.setting.off_grid_mounts.description": "Lets players hang item frames and paintings anywhere on a surface, and paintings on floors and ceilings. Ones already hung stay up when this is off."
 }

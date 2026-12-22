@@ -4,6 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellNetworking;
+import com.thenathe.joinery.cells.Mini;
+import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.SharePlan;
 import net.minecraft.world.level.block.state.BlockState;
@@ -46,7 +48,7 @@ public final class PlacementGhost {
         if (!JoineryClient.isSharing() && !completesShape(player, stack, hit)) {
             return null;
         }
-        return SharePlan.find(player.level(), player, hand, stack, hit, ClientConfig.get().autoPlace);
+        return SharePlan.find(player.level(), player, hand, stack, hit, ClientConfig.get().autoPlace, ClientConfig.get().smallRedstone);
     }
 
     /**
@@ -67,7 +69,7 @@ public final class PlacementGhost {
         if (plan(player, hand, hit) == null) {
             return false;
         }
-        ClientPlayNetworking.send(new CellNetworking.Place(hand, hit, ClientConfig.get().autoPlace));
+        ClientPlayNetworking.send(new CellNetworking.Place(hand, hit, ClientConfig.get().autoPlace, ClientConfig.get().smallRedstone));
         return true;
     }
 
@@ -133,8 +135,9 @@ public final class PlacementGhost {
     private static void draw(LevelSubmitContext context, BlockPos pos, Piece piece) {
         Minecraft client = Minecraft.getInstance();
         List<BlockStateModelPart> parts = new ArrayList<>();
-        client.getModelManager().getBlockStateModelSet().get(piece.state())
-                .collectParts(RandomSource.create(piece.state().getSeed(pos)), parts);
+        // A small line is shown with the arms it will have.
+        BlockState look = Mini.isWire(piece) ? MiniLinks.drawn(MiniLinks.View.of(client.level), pos, piece) : piece.state();
+        client.getModelManager().getBlockStateModelSet().get(look).collectParts(RandomSource.create(look.getSeed(pos)), parts);
         Vec3 camera = context.levelState().cameraRenderState.pos;
         PoseStack pose = context.poseStack();
         pose.pushPose();
@@ -144,17 +147,23 @@ public final class PlacementGhost {
         pose.translate(0.5, 0.5, 0.5);
         pose.scale(1.002f, 1.002f, 1.002f);
         pose.translate(-0.5, -0.5, -0.5);
-        QuadInstance look = new QuadInstance();
-        look.setColor(ARGB.white(ClientConfig.get().ghostAlpha()));
-        look.setLightCoords(LightCoordsUtil.FULL_BRIGHT);
-        look.setOverlayCoords(OverlayTexture.NO_OVERLAY);
+        if (Mini.is(piece)) {
+            // Half size, standing on the middle of its own floor.
+            pose.translate(0.5, 0, 0.5);
+            pose.scale(0.5f, 0.5f, 0.5f);
+            pose.translate(-0.5, 0, -0.5);
+        }
+        QuadInstance tint = new QuadInstance();
+        tint.setColor(ARGB.white(ClientConfig.get().ghostAlpha()));
+        tint.setLightCoords(LightCoordsUtil.FULL_BRIGHT);
+        tint.setOverlayCoords(OverlayTexture.NO_OVERLAY);
         context.submitNodeCollector().submitCustomGeometry(pose, RenderTypes.translucentMovingBlock(), (at, buffer) -> {
             for (BlockStateModelPart part : parts) {
                 for (Direction side : Direction.values()) {
-                    part.getQuads(side).forEach(quad -> buffer.putBakedQuad(at, quad, look));
+                    part.getQuads(side).forEach(quad -> buffer.putBakedQuad(at, quad, tint));
                 }
                 for (BakedQuad quad : part.getQuads(null)) {
-                    buffer.putBakedQuad(at, quad, look);
+                    buffer.putBakedQuad(at, quad, tint);
                 }
             }
         });

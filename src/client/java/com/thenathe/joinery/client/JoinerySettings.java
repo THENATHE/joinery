@@ -73,6 +73,9 @@ public final class JoinerySettings {
                 .caption("keys")
                 .add(toggle("keep_toggle", defaults.keepToggle, () -> config.keepToggle, value -> config.keepToggle = value))
                 .add(toggle("auto_place", defaults.autoPlace, () -> config.autoPlace, value -> config.autoPlace = value))
+                .add(Setting.choice("small_redstone", defaults.smallRedstone ? 0 : 1,
+                        List.of(Component.translatable("joinery.small_redstone.small"), Component.translatable("joinery.small_redstone.full")),
+                        () -> config.smallRedstone ? 0 : 1, value -> config.smallRedstone = value == 0))
                 .caption("mounts")
                 .add(Setting.choice("mount_step", MOUNT_STEPS.indexOf(defaults.mountStep),
                         MOUNT_STEPS.stream().<Component>map(step -> Component.translatable("joinery.mount_step." + step)).toList(),

@@ -3,6 +3,8 @@ package com.thenathe.joinery.cells.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.thenathe.joinery.cells.Cells;
+import com.thenathe.joinery.cells.Mini;
+import com.thenathe.joinery.cells.MiniRedstone;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.CellChanges;
@@ -46,6 +48,9 @@ abstract class ServerPlayerGameModeMixin {
             return original.call(state, stack, level, player, hand, hit);
         }
         Piece piece = Cells.pieceAt(level, pos, hit.getLocation());
+        if (Mini.isDiode(piece) && level instanceof ServerLevel serverLevel) {
+            return MiniRedstone.use(serverLevel, pos, piece, player);
+        }
         if (!Sharing.worksAsPiece(piece.state())) {
             return InteractionResult.PASS;
         }

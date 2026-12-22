@@ -24,6 +24,7 @@ public final class Cells implements ModInitializer {
     public void onInitialize() {
         CellStorage.register();
         CellNetworking.register();
+        MiniRedstone.register();
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> CellStorage.load(level, chunk));
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> CellLevel.of(level).removeChunk(chunk.getPos()));
         ServerTickEvents.END_LEVEL_TICK.register(Cells::settleOrphans);

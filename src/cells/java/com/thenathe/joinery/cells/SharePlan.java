@@ -14,6 +14,7 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -62,7 +63,8 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
      * Works out the placement, or returns null when the block can't share the space that was aimed at. With
      * {@code auto} the piece goes wherever there is room in the space that was clicked, not only where the click landed.
      */
-    public static SharePlan find(Level level, Player player, InteractionHand hand, ItemStack stack, BlockHitResult hit, boolean auto) {
+    public static SharePlan find(Level level, Player player, InteractionHand hand, ItemStack stack, BlockHitResult hit, boolean auto,
+            boolean smallRedstone) {
         if (!ServerSettings.in(level).sharedSpaces) {
             return null;
         }
@@ -70,26 +72,30 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
             return null;
         }
         BlockState held = item.getBlock().defaultBlockState();
-        if (!Sharing.canShare(held) && !Sharing.mustBeHost(held)
+        // Dust, repeaters and comparators go into a quarter at half size when the player asks for that.
+        boolean mini = smallRedstone && Mini.canBeMini(held);
+        if (!mini && !Sharing.canShare(held) && !Sharing.mustBeHost(held)
                 || Sharing.isRedstone(held) && !ServerSettings.in(level).redstonePieces) {
             return null;
         }
         BlockPos inFront = targetOf(hit);
         if (auto && !inFront.equals(hit.getBlockPos())) {
             // Any face of a block stands for the space it is in.
-            SharePlan plan = find(level, player, hand, stack, hit, item, hit.getBlockPos(), true);
+            SharePlan plan = find(level, player, hand, stack, hit, item, hit.getBlockPos(), true, mini);
             if (plan != null) {
                 return plan;
             }
         }
-        return find(level, player, hand, stack, hit, item, inFront, auto);
+        return find(level, player, hand, stack, hit, item, inFront, auto, mini);
     }
 
     private static SharePlan find(Level level, Player player, InteractionHand hand, ItemStack stack, BlockHitResult hit, BlockItem item,
-            BlockPos target, boolean auto) {
+            BlockPos target, boolean auto, boolean mini) {
         BlockState existing = level.getBlockState(target);
         boolean empty = existing.canBeReplaced() && !Sharing.isStructural(existing) && CellLevel.find(level, target) == null;
-        if (!empty && !Sharing.canShare(existing) && !Sharing.canBeCovered(existing)) {
+        // A space with small redstone in it shares like any other, though the block the world holds there can't.
+        boolean port = Mini.isPort(existing);
+        if (!empty && !port && !Sharing.canShare(existing) && !Sharing.canBeCovered(existing)) {
             return null;
         }
         BlockState held = item.getBlock().defaultBlockState();
@@ -99,7 +105,11 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
             return null;
         }
         // Dust has to be the block in the world, and so does whatever can't share: one space can't hold both.
-        if (!empty && Sharing.mustBeHost(held) && !Sharing.canShare(existing)) {
+        if (!empty && !mini && Sharing.mustBeHost(held) && !Sharing.canShare(existing)) {
+            return null;
+        }
+        // Small redstone doesn't go in with full-size dust or with a block that only takes a carpet.
+        if (!empty && mini && !port && !Sharing.canShare(existing)) {
             return null;
         }
         Vec3 hitInCell = hit.getLocation().subtract(target.getX(), target.getY(), target.getZ());
@@ -108,13 +118,16 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         Cell cell = CellLevel.find(level, target);
         Piece host = empty ? null : cell == null ? new Piece(existing, 0, 0, 0) : cell.host(existing);
         List<Piece> parts = cell == null || empty ? List.of() : cell.parts();
-        if (parts.size() + 2 > ServerSettings.in(level).piecesPerSpace) {
+        if (parts.size() + (port ? 1 : 2) > ServerSettings.in(level).piecesPerSpace) {
             return null;
         }
 
         SharedContext context = new SharedContext(player, hand, stack, hit, target);
         SharePlan plan;
-        if (Sharing.isStructural(item.getBlock().defaultBlockState())) {
+        if (mini) {
+            BlockState state = miniState(((BlockItemInvoker) item).joinery$getPlacementState(context), held, player);
+            plan = small(level, target, state, host, parts, hitInCell, aim, auto, true);
+        } else if (Sharing.isStructural(item.getBlock().defaultBlockState())) {
             // Into an empty space these place the normal way.
             plan = empty ? null : structural(target, item, host, parts, aim, auto);
         } else {
@@ -122,13 +135,14 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
             if (state == null && empty) {
                 return null;
             }
-            plan = small(level, target, state == null ? item.getBlock().defaultBlockState() : state, host, parts, hitInCell, aim, auto);
+            plan = small(level, target, state == null ? item.getBlock().defaultBlockState() : state, host, parts, hitInCell, aim, auto,
+                    false);
         }
         if (plan == null || !isClearOfEntities(level, plan)) {
             return null;
         }
         // A block that does something stays the block in the world, and only takes a carpet.
-        boolean coverOnly = host != null && !Sharing.canShare(host.state()) && !Sharing.mustBeHost(host.state());
+        boolean coverOnly = host != null && !port && !Sharing.canShare(host.state()) && !Sharing.mustBeHost(host.state());
         return coverOnly && !isFlat(plan.piece.outline()) ? null : plan;
     }
 
@@ -162,15 +176,27 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         return best == null ? null : new SharePlan(pos, best, host);
     }
 
+    /** A small redstone piece as it is first put down: unpowered, and facing the way the player placed it. */
+    private static BlockState miniState(BlockState placed, BlockState held, Player player) {
+        if (held.getBlock() instanceof RedstoneWireBlock) {
+            return held;
+        }
+        // Nothing comes back for a place the full-size block couldn't stand in, such as on top of a slab.
+        BlockState state = placed != null ? placed
+                : held.setValue(BlockStateProperties.HORIZONTAL_FACING, player.getDirection().getOpposite());
+        state = state.setValue(BlockStateProperties.POWERED, false);
+        return state.hasProperty(BlockStateProperties.LOCKED) ? state.setValue(BlockStateProperties.LOCKED, false) : state;
+    }
+
     private static SharePlan small(Level level, BlockPos pos, BlockState state, Piece host, List<Piece> parts, Vec3 hit, Vec3 aim,
-            boolean auto) {
+            boolean auto, boolean mini) {
         BlockState dry = alone(state.hasProperty(BlockStateProperties.WATERLOGGED) && host != null
                 ? state.setValue(BlockStateProperties.WATERLOGGED, false) : state);
         VoxelShape shape = new Piece(dry, 0, 0, 0).outline();
         if (shape.isEmpty()) {
             return null;
         }
-        if (!isSlotSized(shape)) {
+        if (!mini && !isSlotSized(shape)) {
             return small(level, pos, dry, 0, 0, host, parts, hit);
         }
         int dx = aim.x > 0.5 ? SLOT : -SLOT;
@@ -239,7 +265,8 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         double height = 0;
         for (Piece piece : all(host, parts)) {
             VoxelShape shape = piece.outline();
-            if (!Sharing.isStructural(piece.state()) && !isFlat(shape) || Sharing.mustBeHost(piece.state())) {
+            if (shape.isEmpty() || Mini.is(piece) || !Sharing.isStructural(piece.state()) && !isFlat(shape)
+                    || Sharing.mustBeHost(piece.state())) {
                 continue;
             }
             double top = shape.max(Direction.Axis.Y, 0.5 + dx / 16.0, 0.5 + dz / 16.0);
@@ -268,8 +295,12 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         boolean flat = isFlat(shape);
         for (Piece other : all(host, parts)) {
             VoxelShape otherShape = other.outline();
+            if (otherShape.isEmpty()) {
+                continue;
+            }
             boolean otherFlat = isFlat(otherShape);
-            if (flat != otherFlat) {
+            // Small redstone is flat too, but nothing lies in the same place as it.
+            if (flat != otherFlat && !Mini.is(piece) && !Mini.is(other)) {
                 // A carpet lies under and around anything else, as long as some of it still shows.
                 VoxelShape carpet = flat ? shape : otherShape;
                 if (Shapes.joinIsNotEmpty(carpet, flat ? otherShape : shape, BooleanOp.ONLY_FIRST)) {

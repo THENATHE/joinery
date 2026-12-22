@@ -3,6 +3,8 @@ package com.thenathe.joinery.client.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.thenathe.joinery.cells.Cells;
+import com.thenathe.joinery.cells.Mini;
+import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.client.MountGhost;
 import com.thenathe.joinery.client.PieceMining;
@@ -74,8 +76,10 @@ abstract class MultiPlayerGameModeMixin {
         if (!Cells.missesHost(level, hit.getBlockPos(), hit.getLocation())) {
             return original.call(state, stack, level, player, hand, hit);
         }
-        // The server switches a lever or button that was clicked; anything else in the space ignores the click.
-        boolean switched = Sharing.worksAsPiece(Cells.pieceAt(level, hit.getBlockPos(), hit.getLocation()).state());
+        // The server switches a lever or button that was clicked, and sets a small repeater or comparator; anything
+        // else in the space ignores the click.
+        Piece piece = Cells.pieceAt(level, hit.getBlockPos(), hit.getLocation());
+        boolean switched = Sharing.worksAsPiece(piece.state()) || Mini.isDiode(piece);
         return switched ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 }

@@ -21,6 +21,7 @@
     "mixins": [
         "joinery.shapes.mixins.json",
         "joinery.cells.mixins.json",
+        "joinery.compat.mixins.json",
         "joinery.mounts.mixins.json",
         { "config": "joinery.client.mixins.json", "environment": "client" }
     ],

@@ -29,7 +29,8 @@ public final class CellSignals {
         try {
             for (Piece part : cell.parts()) {
                 BlockState state = part.state();
-                if (state.isSignalSource()) {
+                // Quarter-size redstone answers through the port, by where each piece lies.
+                if (state.isSignalSource() && !Mini.is(part)) {
                     strongest = Math.max(strongest, direct ? state.getDirectSignal(level, pos, direction) : state.getSignal(level, pos, direction));
                 }
             }

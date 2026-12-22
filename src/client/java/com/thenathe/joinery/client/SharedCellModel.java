@@ -1,6 +1,8 @@
 package com.thenathe.joinery.client;
 
 import com.thenathe.joinery.cells.Cell;
+import com.thenathe.joinery.cells.Mini;
+import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -54,7 +56,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
         Piece host = cell.host(state);
         // The renderer shifts flowers and grass at random; pieces take that back to stand exactly in their slots.
         Vec3 shift = state.getOffset(pos);
-        if (runsThroughAnotherPiece(host, cell.pieces(state))) {
+        if (Mini.is(host)) {
+            emitSmall(host, shift, emitter, level, pos, random);
+        } else if (runsThroughAnotherPiece(host, cell.pieces(state))) {
             emitDrawnIn(wrapped, host, shift, emitter, level, pos, random);
         } else if (host.isMoved() || !shift.equals(Vec3.ZERO)) {
             emit(wrapped, host, shift, emitter, level, pos, random);
@@ -64,7 +68,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
             random.setSeed(part.state().getSeed(pos));
-            if (runsThroughAnotherPiece(part, cell.pieces(state))) {
+            if (Mini.is(part)) {
+                emitSmall(part, shift, emitter, level, pos, random);
+            } else if (runsThroughAnotherPiece(part, cell.pieces(state))) {
                 emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
             } else {
                 emit(models.get(part.state()), part, shift, emitter, level, pos, random);
@@ -103,14 +109,39 @@ final class SharedCellModel extends WrapperBlockStateModel {
         emitter.popTransform();
     }
 
+    /**
+     * Draws quarter-size redstone: the game's own model at half size, standing on the middle of its floor. A line is
+     * drawn with arms towards what it joins, which no block state of the piece itself records.
+     */
+    private static void emitSmall(Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        BlockState look = piece.state();
+        if (Mini.isWire(piece)) {
+            look = MiniLinks.drawn(new MiniLinks.View() {
+                @Override
+                public Cell cell(BlockPos at) {
+                    return ClientCells.get(at);
+                }
+
+                @Override
+                public BlockState block(BlockPos at) {
+                    return level.getBlockState(at);
+                }
+            }, pos, piece);
+        }
+        emit(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(look), piece.withState(look), shift, emitter, level,
+                pos, random);
+    }
+
     private static void emit(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,
             BlockPos pos, RandomSource random) {
         float x = (float) (piece.dx() / 16.0 - shift.x);
         float y = (float) (piece.dy() / 16.0 - shift.y);
         float z = (float) (piece.dz() / 16.0 - shift.z);
+        float size = Mini.is(piece) ? 0.5f : 1;
         emitter.pushTransform(quad -> {
             for (int vertex = 0; vertex < 4; vertex++) {
-                quad.pos(vertex, quad.x(vertex) + x, quad.y(vertex) + y, quad.z(vertex) + z);
+                quad.pos(vertex, 0.5f + (quad.x(vertex) - 0.5f) * size + x, quad.y(vertex) * size + y,
+                        0.5f + (quad.z(vertex) - 0.5f) * size + z);
             }
             // Its faces no longer line up with the neighbours that would hide them.
             quad.cullFace(null);
