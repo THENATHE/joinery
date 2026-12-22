@@ -1,5 +1,6 @@
 package com.thenathe.joinery.mounts;
 
+import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.shapes.Shapes;
 import java.util.List;
 import net.fabricmc.api.ModInitializer;
@@ -78,17 +79,17 @@ public final class Mounts implements ModInitializer {
     }
 
     /** Vanilla's own rule for one on the grid: a frame needs the block behind it, a painting every block behind it. */
-    private static boolean isSupported(Level level, HangingEntity entity, boolean isFrame) {
+    public static boolean isSupported(Level level, HangingEntity entity, boolean isFrame) {
         Direction back = entity.getDirection().getOpposite();
         if (isFrame) {
-            return supports(level.getBlockState(entity.getPos().relative(back)));
+            return supports(level, entity.getPos().relative(back));
         }
         AABB behind = entity.getBoundingBox().move(back.getStepX() * 0.5, back.getStepY() * 0.5, back.getStepZ() * 0.5).deflate(TOUCHING);
-        return BlockPos.betweenClosedStream(behind).allMatch(pos -> supports(level.getBlockState(pos)));
+        return BlockPos.betweenClosedStream(behind).allMatch(pos -> supports(level, pos));
     }
 
-    private static boolean supports(BlockState state) {
-        return state.isSolid() || DiodeBlock.isDiode(state);
+    private static boolean supports(Level level, BlockPos pos) {
+        return Cells.isSolid(level, pos) || DiodeBlock.isDiode(level.getBlockState(pos));
     }
 
     static boolean fits(Level level, AABB box, Direction front, boolean isFrame, HangingEntity self) {

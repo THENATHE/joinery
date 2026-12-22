@@ -67,6 +67,11 @@ public record Piece(BlockState state, int dx, int dy, int dz, int data) {
         return place(state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()));
     }
 
+    /** What the piece offers to something that stands on or hangs from its space. Small redstone holds nothing. */
+    VoxelShape support() {
+        return Mini.is(this) ? Shapes.empty() : place(state.getBlockSupportShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
+    }
+
     private VoxelShape place(VoxelShape shape) {
         if (shape.isEmpty()) {
             return shape;

@@ -3,6 +3,7 @@ package com.thenathe.joinery.cells;
 import com.thenathe.joinery.cells.mixin.WallBlockInvoker;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -207,6 +208,32 @@ public final class Posts {
             }
         }
         return around;
+    }
+
+    /** Whether that is still the same as it was. Asked for every shape query on a space with posts. */
+    static boolean isAround(List<Object> around, MiniLinks.View view, BlockPos pos) {
+        Iterator<Object> known = around.iterator();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if (!isNext(known, view, pos.relative(side))) {
+                return false;
+            }
+        }
+        if (known.hasNext()) {
+            BlockPos above = pos.above();
+            if (!isNext(known, view, above)) {
+                return false;
+            }
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (!isNext(known, view, above.relative(side))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isNext(Iterator<Object> known, MiniLinks.View view, BlockPos pos) {
+        return known.next() == view.cell(pos) && known.next() == view.block(pos);
     }
 
     private static void addTo(List<Object> around, MiniLinks.View view, BlockPos pos) {
