@@ -165,6 +165,8 @@ class SmallRedstoneTest {
         // A second wait for the same piece changes nothing.
         assertFalse(ticks.schedule("repeater", 101));
         assertEquals(Map.of("repeater", 108L, "comparator", 102L), ticks.waiting());
+        // They are saved in the order they started, which decides who comes first when two end together.
+        assertEquals(List.of("repeater", "comparator"), List.copyOf(ticks.waiting().keySet()));
 
         // A chunk that is put away takes its waits with it, and brings them back with the time they had.
         ticks.cancel("repeater");

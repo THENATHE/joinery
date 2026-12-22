@@ -51,11 +51,29 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("operator".equals(System.getProperty("joinery.qa.scenario"))) {
+                operator();
+                write();
+                return;
+            }
+            if ("faults".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                faults();
+                game.close();
+                write();
+                return;
+            }
+            if ("old-world".equals(System.getProperty("joinery.qa.scenario"))) {
+                oldWorld();
+                write();
+                return;
+            }
             var save = play();
             if (save != null) {
                 game = save.open();
                 game.getConnection().waitForChunksRender();
                 checkReloaded();
+                Files.write(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("spaces.txt"), spaces());
                 game.close();
             }
         } catch (Throwable problem) {
@@ -67,12 +85,7 @@ public final class JoineryQa implements FabricClientGameTest {
 
     private net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave play() {
         createWorldScreen();
-        game = context.worldBuilder().create();
-        game.getConnection().waitForChunksRender();
-        command("gamemode survival @a");
-        command("time set noon");
-        command("gamerule advance_time false");
-        command("gamerule spawn_mobs false");
+        openWorld();
         data();
         gallery();
         wheel();
@@ -93,6 +106,7 @@ public final class JoineryQa implements FabricClientGameTest {
         wallsInQuarters();
         lightBesideDust();
         anywhere();
+        faults();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
@@ -102,6 +116,32 @@ public final class JoineryQa implements FabricClientGameTest {
         var save = game.getWorldSave();
         game.close();
         return save;
+    }
+
+    private void openWorld() {
+        game = context.worldBuilder().create();
+        game.getConnection().waitForChunksRender();
+        command("gamemode survival @a");
+        command("time set noon");
+        command("gamerule advance_time false");
+        command("gamerule spawn_mobs false");
+    }
+
+    /** What stands on, hangs from, is mined in or happens to a shared space. The scenario "faults" runs only these. */
+    private void faults() {
+        heldByASharedSpace();
+        twoButtons();
+        coveredHalves();
+        givenUpMining();
+        twoMiners();
+        wetSpaces();
+        refusedPlacing();
+        string();
+        explosions();
+        washedAway();
+        candlesAndPots();
+        strayPorts();
+        smallThings();
     }
 
     /** The screen loads the data packs before any world exists, which is earlier than a world does. */
@@ -125,13 +165,7 @@ public final class JoineryQa implements FabricClientGameTest {
      * taken as an earlier run left it, to see an old world with a light mod put on its server.
      */
     private void remoteLight() {
-        String address = System.getProperty("joinery.qa.address");
-        context.runOnClient(client -> net.minecraft.client.gui.screens.ConnectScreen.startConnecting(client.gui.screen(), client,
-                net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address),
-                new net.minecraft.client.multiplayer.ServerData("qa", address, net.minecraft.client.multiplayer.ServerData.Type.OTHER), false, null));
-        for (int tick = 0; tick < 600 && !context.computeOnClient(client -> client.player != null && client.gui.screen() == null); tick++) {
-            context.waitTick();
-        }
+        joinServer();
         BlockPos pos = new BlockPos(0, -60, 3);
         console("gamemode creative @a", "time set midnight", "tp @a 0.5 -60 1.2 0 30");
         boolean besideDust = Boolean.getBoolean("joinery.qa.dust");
@@ -153,6 +187,39 @@ public final class JoineryQa implements FabricClientGameTest {
         check("and keeps it when a light beside it goes", remoteLightAt(pos) == 15 && remoteLightAt(pos.east(2)) == 13,
                 remoteLightAt(pos) + " " + remoteLightAt(pos.east(2)));
         picture("remote-light");
+    }
+
+    private void joinServer() {
+        String address = System.getProperty("joinery.qa.address");
+        context.runOnClient(client -> net.minecraft.client.gui.screens.ConnectScreen.startConnecting(client.gui.screen(), client,
+                net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address),
+                new net.minecraft.client.multiplayer.ServerData("qa", address, net.minecraft.client.multiplayer.ServerData.Type.OTHER), false, null));
+        for (int tick = 0; tick < 600 && !context.computeOnClient(client -> client.player != null && client.gui.screen() == null); tick++) {
+            context.waitTick();
+        }
+    }
+
+    /** On a dedicated server where the player isn't an operator yet: becoming one opens the world rules at once. */
+    private void operator() {
+        joinServer();
+        console("deop " + context.computeOnClient(client -> client.player.getScoreboardName()));
+        check("a player who is no operator may not edit the world rules", !mayEditServer(), "");
+        console("op " + context.computeOnClient(client -> client.player.getScoreboardName()));
+        check("one who becomes an operator may, without joining again", mayEditServer(), "");
+        console("deop " + context.computeOnClient(client -> client.player.getScoreboardName()));
+        check("and no longer once that is taken back", !mayEditServer(), "");
+    }
+
+    private boolean mayEditServer() {
+        return context.computeOnClient(client -> {
+            try {
+                var field = com.thenathe.joinery.client.JoinerySettings.class.getDeclaredField("mayEditServer");
+                field.setAccessible(true);
+                return field.getBoolean(null);
+            } catch (ReflectiveOperationException problem) {
+                throw new IllegalStateException(problem);
+            }
+        });
     }
 
     private int remoteLightAt(BlockPos pos) {
@@ -378,6 +445,52 @@ public final class JoineryQa implements FabricClientGameTest {
         picture("mounts-reloaded");
     }
 
+    /**
+     * Opens the world an earlier version left behind after the whole play-through: {@code --prop world=} names that run's
+     * folder, where the shared spaces it had are listed too.
+     */
+    private void oldWorld() throws java.io.IOException {
+        Path earlier = Path.of(System.getProperty("joinery.qa.world"));
+        openWorld();
+        var save = game.getWorldSave();
+        game.close();
+        Path target = save.getSaveDirectory();
+        try (var saves = Files.list(earlier.resolve("saves"))) {
+            Path source = saves.filter(Files::isDirectory).findFirst().orElseThrow();
+            org.apache.commons.io.FileUtils.deleteDirectory(target.toFile());
+            org.apache.commons.io.FileUtils.copyDirectory(source.toFile(), target.toFile());
+        }
+        game = save.open();
+        game.getConnection().waitForChunksRender();
+        List<String> before = Files.readAllLines(earlier.resolve("spaces.txt"));
+        List<String> after = spaces();
+        List<String> lost = new ArrayList<>(before);
+        lost.removeAll(after);
+        List<String> added = new ArrayList<>(after);
+        added.removeAll(before);
+        check("the old world has shared spaces", before.size() > 50, before.size());
+        check("every space of an older version is as it was", lost.isEmpty() && added.isEmpty(), "before: " + lost + " now: " + added);
+        checkReloaded();
+        game.close();
+    }
+
+    /** Every shared space around the play-through's places, one line each. */
+    private List<String> spaces() {
+        return game.getServer().computeOnServer(server -> {
+            var level = server.overworld();
+            List<String> lines = new ArrayList<>();
+            for (int x = -4; x <= 28; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    level.getChunk(x, z);
+                    CellLevel.of(level).forEachIn(new net.minecraft.world.level.ChunkPos(x, z), (pos, cell) ->
+                            lines.add(pos.toShortString() + " " + cell.pieces(level.getBlockState(pos))));
+                }
+            }
+            lines.sort(null);
+            return lines;
+        });
+    }
+
     // ---- stacking -------------------------------------------------------------------------------
 
     private void stacks() {
@@ -524,10 +637,11 @@ public final class JoineryQa implements FabricClientGameTest {
 
     private void mounts() {
         command("clear @a");
+        stand(10.5, -60, 1.0, 0, 0);
         command("fill 8 -60 4 13 -56 4 smooth_stone");
         command("fill 8 -57 0 13 -57 3 smooth_stone");
         command("setblock 8 -60 2 oak_slab");
-        stand(10.5, -60, 1.0, 0, 0);
+        context.waitTicks(10);
 
         give("minecraft:item_frame", 10);
         click(12.5, -58.5, 4);
@@ -1869,6 +1983,456 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(3);
         picture("ghost-whole-block");
         context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().ghostBlocks = com.thenathe.joinery.client.GhostWhen.PLACING);
+    }
+
+    // ---- what stands on, hangs from, is mined in or happens to a shared space --------------------
+
+    private String topOf(int x) {
+        return blockAt(new BlockPos(x, -59, 3));
+    }
+
+    private BlockPos space(int x) {
+        return new BlockPos(x, -60, 3);
+    }
+
+    /** What stands on a slab or hangs from it stays when dust goes in with the slab. */
+    private void heldByASharedSpace() {
+        stand(300.5, -60, 1.2, 0, 30);
+        command("fill 298 -61 0 312 -61 6 stone");
+        smallPlacing(true);
+        command("setblock 300 -60 3 oak_slab[type=top]");
+        command("setblock 300 -59 3 torch");
+        placeSmall("minecraft:redstone", 300.3, 3.15);
+        context.waitTicks(5);
+        check("a torch on a top slab stays when small dust goes under the slab", smallAt(space(300)).size() == 1
+                && topOf(300).contains("minecraft:torch"), topOf(300) + piecesAt(space(300)));
+        look(300.5, -59.2, 3);
+        context.getInput().holdKey(options -> options.keyAttack);
+        for (int tick = 0; tick < 200 && piecesAt(space(300)).size() == 3; tick++) {
+            context.waitTick();
+        }
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(5);
+        check("and falls when the slab is mined", smallAt(space(300)).size() == 1 && piecesAt(space(300)).size() == 2
+                && topOf(300).contains("minecraft:air"), topOf(300) + piecesAt(space(300)));
+
+        smallPlacing(false);
+        String[] onTop = {"lantern", "rail", "redstone_wire"};
+        for (int index = 0; index < onTop.length; index++) {
+            int x = 302 + index * 2;
+            stand(x + 0.5, -60, 1.2, 0, 30);
+            command("setblock %d -60 3 oak_slab[type=top]".formatted(x));
+            command("setblock %d -59 3 %s".formatted(x, onTop[index]));
+            placeSmall("minecraft:redstone", x + 0.3, 3.15);
+            context.waitTicks(5);
+            check("a " + onTop[index] + " on a top slab stays when dust goes under the slab", dustAt(x).contains("redstone_wire")
+                    && topOf(x).contains(onTop[index]), topOf(x) + piecesAt(space(x)));
+        }
+        smallPlacing(true);
+
+        stand(308.5, -60, 1.2, 0, 30);
+        command("setblock 308 -60 3 joinery:vertical_slab/minecraft/oak_slab[facing=south]");
+        command("setblock 308 -60 4 wall_torch[facing=south]");
+        placeSmall("minecraft:redstone", 308.3, 3.15);
+        context.waitTicks(5);
+        check("a wall torch on a vertical slab stays when small dust goes beside the slab", smallAt(space(308)).size() == 1
+                && blockAt(new BlockPos(308, -60, 4)).contains("wall_torch"), blockAt(new BlockPos(308, -60, 4)) + piecesAt(space(308)));
+
+        stand(310.5, -60, 1.2, 0, 30);
+        command("setblock 310 -60 3 joinery:vertical_slab/minecraft/oak_slab[facing=south]");
+        command("summon item_frame 310 -60 4 {Facing:3b,block_pos:[I;310,-60,4]}");
+        placeSmall("minecraft:redstone", 310.3, 3.15);
+        // The game asks a frame whether it still hangs every five seconds.
+        context.waitTicks(110);
+        check("an item frame on a vertical slab stays when small dust goes beside the slab", smallAt(space(310)).size() == 1
+                && game.getServer().computeOnServer(server -> server.overworld().getEntitiesOfClass(
+                net.minecraft.world.entity.decoration.ItemFrame.class, new net.minecraft.world.phys.AABB(space(310).south())).size()) == 1,
+                piecesAt(space(310)));
+
+        // Two different slabs in one space are together as good a floor as a block.
+        stand(312.5, -60, 1.2, 0, 30);
+        command("setblock 312 -61 3 stone");
+        command("setblock 312 -60 3 oak_slab");
+        command("setblock 312 -60 4 stone");
+        give("minecraft:stone_slab", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(312.5, -59.3, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        give("minecraft:torch", 4);
+        stand(312.5, -59, 1.2, 0, 30);
+        click(312.5, -59, 3.3);
+        check("a torch stands on two different slabs in one space", piecesAt(space(312)).size() == 2 && topOf(312).contains("torch"),
+                topOf(312) + piecesAt(space(312)));
+        command("setblock 312 -60 1 air");
+    }
+
+    /** Two buttons of one kind in a space each spring back in their own time. */
+    private void twoButtons() {
+        stand(316.5, -60, 1.2, 0, 30);
+        command("fill 314 -61 0 318 -61 6 stone");
+        give("minecraft:stone_button", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(316.75, -60, 3.75);
+        click(316.25, -60, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        check("two buttons in one space", piecesAt(space(316)).size() == 2, piecesAt(space(316)));
+        click(316.75, -59.9, 3.75);
+        context.waitTicks(4);
+        click(316.25, -59.9, 3.25);
+        check("both are pressed", pressedAt(316) == 2, piecesAt(space(316)));
+        int first = 0;
+        int second = 0;
+        for (int tick = 1; tick <= 60 && second == 0; tick++) {
+            context.waitTick();
+            long pressed = pressedAt(316);
+            first = first == 0 && pressed < 2 ? tick : first;
+            second = pressed == 0 ? tick : second;
+        }
+        check("each springs back, the first one first", second > 0 && second - first >= 5 && second - first <= 14, first + " " + second);
+    }
+
+    private long pressedAt(int x) {
+        return piecesAt(space(x)).stream().filter(piece -> piece.state().toString().contains("powered=true")).count();
+    }
+
+    /** Mining a carpet under one half of a bed, door or tall flower leaves the other half alone. */
+    private void coveredHalves() {
+        command("clear @a");
+        stand(322.5, -60, 1.2, 0, 30);
+        command("setblock 322 -60 4 red_bed[part=head,facing=south]");
+        command("setblock 322 -60 3 red_bed[part=foot,facing=south]");
+        placeCarpetAndMineIt(322, 0.5, -59.44, 3.5);
+        check("mining a carpet under a bed's foot leaves the whole bed", dustAt(322).contains("part=foot")
+                && blockAt(new BlockPos(322, -60, 4)).contains("part=head") && piecesAt(space(322)).size() == 1,
+                piecesAt(space(322)) + blockAt(new BlockPos(322, -60, 4)));
+
+        stand(324.5, -60, 1.2, 0, 30);
+        command("setblock 324 -60 3 oak_door[half=lower,facing=north]");
+        command("setblock 324 -59 3 oak_door[half=upper,facing=north]");
+        placeCarpetAndMineIt(324, 0.3, -60, 3.15);
+        check("mining a carpet beside a door leaves the whole door", dustAt(324).contains("half=lower") && topOf(324).contains("half=upper")
+                && piecesAt(space(324)).size() == 1, piecesAt(space(324)) + topOf(324));
+        check("and nothing of either has dropped", droppedNear(323).equals(List.of("red_carpet", "red_carpet")), droppedNear(323));
+    }
+
+    private void placeCarpetAndMineIt(int x, double dx, double y, double z) {
+        give("minecraft:red_carpet", 1);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(x + dx, y, z);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("a carpet goes in at " + x, piecesAt(space(x)).size() == 2, piecesAt(space(x)));
+        look(x + 0.5, -59.97, 3.02);
+        context.getInput().holdKey(options -> options.keyAttack);
+        for (int tick = 0; tick < 40 && piecesAt(space(x)).size() == 2; tick++) {
+            context.waitTick();
+        }
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(8);
+    }
+
+    /** Every item lying within three blocks of a space or picked up by the player, by name, one entry for each item. */
+    private List<String> droppedNear(int x) {
+        return game.getServer().computeOnServer(server -> {
+            List<String> names = new ArrayList<>();
+            var stacks = new ArrayList<ItemStack>();
+            server.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(space(x)).inflate(3)).forEach(item -> stacks.add(item.getItem()));
+            server.getPlayerList().getPlayers().getFirst().getInventory().forEach(stacks::add);
+            for (ItemStack stack : stacks) {
+                for (int count = 0; count < stack.getCount(); count++) {
+                    names.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath());
+                }
+            }
+            return names.stream().sorted().toList();
+        });
+    }
+
+    /** Mining a piece and giving up leaves the space as it was, and so does only saying which piece is meant. */
+    private void givenUpMining() {
+        smallPlacing(false);
+        stand(328.5, -60, 1.2, 0, 30);
+        command("fill 326 -61 0 330 -61 6 stone");
+        placeSmall("minecraft:redstone", 328.5, 3.5);
+        placeSmall("minecraft:lantern", 328.75, 3.75);
+        command("setblock 327 -60 3 redstone_block");
+        List<Piece> before = piecesAt(space(328));
+        check("dust and a lantern share", before.size() == 2 && dustAt(328).contains("power=15"), before);
+        look(328.75, -59.7, 3.6);
+        context.getInput().holdKey(options -> options.keyAttack);
+        context.waitTicks(4);
+        check("dust stays the block in the world while a lantern beside it is mined", dustAt(328).contains("redstone_wire"), piecesAt(space(328)));
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(4);
+        check("a space is the same after mining was given up", piecesAt(space(328)).equals(before), before + " -> " + piecesAt(space(328)));
+        context.runOnClient(client -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                new com.thenathe.joinery.cells.CellNetworking.Focus(space(328), before.get(1))));
+        context.waitTicks(4);
+        check("and when a player only names a piece", piecesAt(space(328)).equals(before), before + " -> " + piecesAt(space(328)));
+        smallPlacing(true);
+    }
+
+    /** Using or mining a dry piece of a space under water leaves the water. */
+    private void wetSpaces() {
+        stand(332.5, -60, 1.2, 0, 30);
+        command("fill 331 -61 0 337 -61 6 stone");
+        command("setblock 332 -60 3 oak_slab[waterlogged=true]");
+        placeOn("minecraft:lever", 332.3, -59.5, 3.3);
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(332.27, -59.35, 3.25);
+        check("switching a lever on a slab under water keeps the water", piecesAt(space(332)).toString().contains("powered=true")
+                && isWet(332), piecesAt(space(332)));
+
+        stand(335.5, -60, 1.2, 0, 30);
+        command("setblock 335 -60 3 oak_slab[waterlogged=true]");
+        placeOn("minecraft:red_carpet", 335.5, -59.5, 3.3);
+        check("a carpet lies on the slab", piecesAt(space(335)).size() == 2 && isWet(335), piecesAt(space(335)));
+        look(335.5, -59.44, 3.3);
+        context.getInput().holdKey(options -> options.keyAttack);
+        for (int tick = 0; tick < 40 && piecesAt(space(335)).size() == 2; tick++) {
+            context.waitTick();
+        }
+        context.getInput().releaseKey(options -> options.keyAttack);
+        context.waitTicks(8);
+        check("mining a carpet off a slab under water keeps the water", piecesAt(space(335)).size() == 1 && isWet(335), piecesAt(space(335)));
+        command("setblock 332 -60 3 air");
+        command("setblock 335 -60 3 air");
+    }
+
+    /** Two players mine two pieces of one space, and each gets the one they meant. */
+    private void twoMiners() {
+        stand(340.5, -60, 1.2, 0, 30);
+        command("fill 338 -61 0 344 -61 6 stone");
+        command("setblock 340 -60 3 oak_slab");
+        placeOn("minecraft:lantern", 340.25, -59.5, 3.3);
+        placeOn("minecraft:lantern", 340.75, -59.5, 3.3);
+        List<Piece> before = piecesAt(space(340));
+        check("a slab and two lanterns share", before.size() == 3, before);
+        List<Piece> lanterns = before.stream().filter(piece -> piece.state().is(Blocks.LANTERN)).toList();
+        List<List<Piece>> after = game.getServer().computeOnServer(server -> {
+            var level = server.overworld();
+            var player = server.getPlayerList().getPlayers().getFirst();
+            var other = net.fabricmc.fabric.api.entity.FakePlayer.get(level);
+            com.thenathe.joinery.cells.PieceMiner.of(player).joinery$mine(space(340), lanterns.get(0));
+            com.thenathe.joinery.cells.PieceMiner.of(other).joinery$mine(space(340), lanterns.get(1));
+            other.gameMode.destroyBlock(space(340));
+            List<Piece> first = CellLevel.of(level).get(space(340)).pieces(level.getBlockState(space(340)));
+            // The other player's piece is gone by now, so a second try takes nothing.
+            com.thenathe.joinery.cells.PieceMiner.of(other).joinery$mine(space(340), lanterns.get(1));
+            other.gameMode.destroyBlock(space(340));
+            player.gameMode.destroyBlock(space(340));
+            Cell left = CellLevel.of(level).get(space(340));
+            return List.of(first, left == null ? List.of(new Piece(level.getBlockState(space(340)), 0, 0, 0)) : left.pieces(level.getBlockState(space(340))));
+        });
+        check("each player takes the piece they were mining", after.get(0).size() == 2 && !after.get(0).contains(lanterns.get(1))
+                && after.get(1).size() == 1 && after.get(1).getFirst().state().is(Blocks.OAK_SLAB), before + " -> " + after);
+        command("setblock 340 -60 3 air");
+        command("kill @e[type=minecraft:item]");
+        command("clear @a");
+    }
+
+    /** Set while another mod, as this driver plays it, refuses every click on a block. */
+    private boolean refusing;
+
+    /** Placing in a shared space asks the other mods first, counts as placing, and never happens twice. */
+    private void refusedPlacing() {
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) ->
+                refusing && !level.isClientSide() ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
+        stand(346.5, -60, 1.2, 0, 30);
+        command("fill 344 -61 0 349 -61 6 stone");
+        command("setblock 346 -60 3 oak_slab");
+        command("setblock 348 -60 3 stone");
+        refusing = true;
+        placeOn("minecraft:lantern", 346.25, -59.5, 3.3);
+        check("a mod that guards land keeps a lantern out of a shared space", piecesAt(space(346)).size() == 1 && held().getCount() == 4,
+                piecesAt(space(346)) + " " + held());
+        stand(348.5, -60, 1.2, 0, 30);
+        placeOn("minecraft:item_frame", 348.3, -59.5, 3);
+        check("and a frame off the grid", held().getCount() == 4, held());
+        refusing = false;
+        stand(346.5, -60, 1.2, 0, 30);
+        int before = timesUsed(Items.LANTERN);
+        placeOn("minecraft:lantern", 346.25, -59.5, 3.3);
+        check("a placed piece counts as one use of its item", piecesAt(space(346)).size() == 2 && held().getCount() == 3
+                && timesUsed(Items.LANTERN) == before + 1, piecesAt(space(346)) + " " + held() + " " + (timesUsed(Items.LANTERN) - before));
+
+        // Clicks no game sends: far outside the block they name, and nowhere at all.
+        for (double away : new double[] {4000, Double.NaN}) {
+            context.runOnClient(client -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                    new com.thenathe.joinery.cells.CellNetworking.Place(net.minecraft.world.InteractionHand.MAIN_HAND,
+                            new net.minecraft.world.phys.BlockHitResult(new net.minecraft.world.phys.Vec3(346.5 + away, -59.5, 3.5),
+                                    net.minecraft.core.Direction.UP, space(346), false), false, true)));
+        }
+        context.waitTicks(10);
+        check("a click far from its block loads nothing and places nothing", held().getCount() == 3 && game.getServer().computeOnServer(server ->
+                server.overworld().getChunkSource().getChunkNow(4346 >> 4, 0) == null), held());
+    }
+
+    private int timesUsed(net.minecraft.world.item.Item item) {
+        return game.getServer().computeOnServer(server -> server.getPlayerList().getPlayers().getFirst().getStats()
+                .getValue(net.minecraft.stats.Stats.ITEM_USED.get(item)));
+    }
+
+    /** String does something, so it never shares, and with the rule off nothing goes in with it either. */
+    private void string() {
+        stand(352.5, -60, 1.2, 0, 30);
+        command("fill 350 -61 0 356 -61 6 stone");
+        command("setblock 352 -60 3 joinery:vertical_slab/minecraft/oak_slab[facing=south]");
+        placeOn("minecraft:string", 352.3, -60, 3.15);
+        check("string doesn't go in with a slab", piecesAt(space(352)).size() == 1, piecesAt(space(352)));
+        setRedstoneRule(false);
+        command("setblock 354 -60 3 tripwire");
+        stand(354.5, -60, 1.2, 0, 30);
+        placeOn("minecraft:red_carpet", 354.3, -60, 3.15);
+        check("nothing goes in with string while the rule is off", dustAt(354).contains("tripwire") && piecesAt(space(354)).size() == 1,
+                piecesAt(space(354)));
+        setRedstoneRule(true);
+    }
+
+    /** An explosion takes the whole of a space, with the drops of each piece. */
+    private void explosions() {
+        stand(360.5, -60, 1.2, 0, 30);
+        command("fill 356 -61 0 366 -61 6 obsidian");
+        give("minecraft:lantern", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        for (double[] at : new double[][] {{0.25, 3.75}, {0.75, 3.75}, {0.25, 3.25}, {0.75, 3.25}}) {
+            click(360 + at[0], -60, at[1]);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        placeSmallLine(361);
+        check("lanterns and dust stand", piecesAt(space(360)).size() == 4 && smallAt(space(361)).size() == 2,
+                piecesAt(space(360)) + " " + piecesAt(space(361)));
+        command("clear @a");
+        command("tp @a 380.5 -60 1.2 0 30");
+        game.getServer().runOnServer(server -> {
+            var level = server.overworld();
+            level.explode(null, 361, -58.9, 4.6, 2.5f, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+        });
+        context.waitTicks(5);
+        List<String> dropped = droppedNear(360);
+        check("an explosion takes everything in a space", dustAt(360).contains("minecraft:air") && dustAt(361).contains("minecraft:air")
+                && cellAt(space(360)) == null && cellAt(space(361)) == null, piecesAt(space(360)) + " " + piecesAt(space(361)));
+        check("and leaves the drops of each piece", dropped.equals(List.of("lantern", "lantern", "lantern", "lantern", "redstone", "redstone")), dropped);
+        command("kill @e[type=minecraft:item]");
+    }
+
+    /** Water carries small redstone off, and leaves a slab that shared its space. */
+    private void washedAway() {
+        stand(370.5, -60, 1.2, 0, 30);
+        command("fill 367 -61 0 376 -61 6 stone");
+        command("setblock 370 -60 3 oak_slab[type=top]");
+        placeSmall("minecraft:redstone", 370.3, 3.15);
+        placeSmall("minecraft:redstone", 371.3, 3.3);
+        check("small dust lies under a slab and in the open", smallAt(space(370)).size() == 1 && smallAt(space(371)).size() == 1,
+                piecesAt(space(370)) + " " + piecesAt(space(371)));
+        command("setblock 372 -60 3 water");
+        context.waitTicks(40);
+        check("water washes small dust away", smallAt(space(371)).isEmpty() && dustAt(371).contains("water"), piecesAt(space(371)));
+        check("and leaves the slab above it", smallAt(space(370)).isEmpty() && dustAt(370).contains("oak_slab"), piecesAt(space(370)));
+        command("setblock 372 -60 3 air");
+        context.waitTicks(40);
+        command("kill @e[type=minecraft:item]");
+    }
+
+    /** Candles are lit and put out in a shared space, and pots take and give their plant. */
+    private void candlesAndPots() {
+        stand(380.5, -60, 1.2, 0, 30);
+        command("fill 378 -61 0 384 -61 6 stone");
+        command("setblock 380 -60 3 oak_slab");
+        placeOn("minecraft:candle", 380.25, -59.5, 3.3);
+        placeOn("minecraft:flower_pot", 380.75, -59.5, 3.3);
+        check("a candle and a pot stand on a slab", piecesAt(space(380)).size() == 3, piecesAt(space(380)));
+        give("minecraft:flint_and_steel", 1);
+        click(380.25, -59.3, 3.25);
+        check("flint and steel lights the candle", piecesAt(space(380)).toString().contains("lit=true"), piecesAt(space(380)));
+        check("its light counts", blockLight(space(380)).equals(List.of(3, 3)), blockLight(space(380)));
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(380.25, -59.3, 3.25);
+        check("a hand puts it out", piecesAt(space(380)).toString().contains("lit=false"), piecesAt(space(380)));
+        give("minecraft:poppy", 2);
+        click(380.75, -59.3, 3.2);
+        check("a poppy goes into the pot", has(space(380), Blocks.POTTED_POPPY) && held().getCount() == 1
+                && dustAt(380).contains("oak_slab"), piecesAt(space(380)) + " " + held());
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(380.75, -59.3, 3.2);
+        check("and comes out again", has(space(380), Blocks.FLOWER_POT) && held().is(Items.POPPY), piecesAt(space(380)) + " " + held());
+        check("the client sees the same", context.computeOnClient(client -> CellLevel.of(client.level).get(space(380)).pieces(
+                client.level.getBlockState(space(380)))).equals(piecesAt(space(380))), "");
+    }
+
+    private boolean has(BlockPos pos, net.minecraft.world.level.block.Block block) {
+        return piecesAt(pos).stream().anyMatch(piece -> piece.state().is(block));
+    }
+
+    /** A copy of the blocks alone leaves ports without pieces, which go away and are never in the way. */
+    private void strayPorts() {
+        stand(386.5, -60, 1.2, 0, 30);
+        placeSmallLine(386);
+        command("clone 386 -60 3 386 -60 3 388 -60 3");
+        context.waitTicks(3);
+        check("a copied port without pieces goes away", dustAt(388).contains("minecraft:air") && smallAt(space(386)).size() == 2, dustAt(388));
+        // Both on one tick, before the port is cleared away.
+        boolean replaceable = game.getServer().computeOnServer(server -> {
+            var level = server.overworld();
+            level.setBlock(space(388), com.thenathe.joinery.cells.Mini.port().defaultBlockState(), 2);
+            var player = server.getPlayerList().getPlayers().getFirst();
+            var context = new net.minecraft.world.item.context.BlockPlaceContext(player, net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new ItemStack(Items.STONE), new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(space(388)),
+                    net.minecraft.core.Direction.UP, space(388), true));
+            return level.getBlockState(space(388)).canBeReplaced(context);
+        });
+        context.waitTicks(3);
+        check("and a block can be placed there meanwhile", replaceable && dustAt(388).contains("minecraft:air"), replaceable + dustAt(388));
+    }
+
+    /** What the rest of the game and other mods are told about spaces and shapes. */
+    private void smallThings() {
+        stand(392.5, -60, 1.2, 0, 30);
+        command("fill 390 -61 0 396 -61 6 stone");
+        placeSmall("minecraft:redstone", 392.25, 3.25);
+        placeSmall("minecraft:oak_fence", 392.75, 3.75);
+        List<String> wrong = game.getServer().computeOnServer(server -> {
+            List<String> found = new ArrayList<>();
+            var level = server.overworld();
+            var host = level.getBlockState(space(392));
+            if (!com.thenathe.joinery.api.JoineryApi.isSmallRedstonePort(host) || !host.hasLargeCollisionShape()) {
+                found.add("the port doesn't say that a fence may stand in its space: " + host);
+            }
+            var sizes = com.thenathe.joinery.api.JoineryApi.piecesAt(level, space(392), host).stream()
+                    .map(com.thenathe.joinery.api.JoineryApi::sizeOf).sorted().toList();
+            if (!sizes.equals(List.of(0.5f, 1f, 1f))) {
+                found.add("sizes " + sizes);
+            }
+            if (!level.noCollision(new net.minecraft.world.phys.AABB(392.1, -58.9, 3.1, 392.3, -58.7, 3.3))
+                    || level.noCollision(new net.minecraft.world.phys.AABB(392.7, -58.9, 3.7, 392.8, -58.7, 3.8))) {
+                found.add("the fence isn't one and a half blocks high");
+            }
+            var burning = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getDefaultInstance();
+            var slab = burning.get(Blocks.OAK_SLAB);
+            var upright = burning.get(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(Shapes.id("vertical_slab/minecraft/oak_slab")));
+            var stone = burning.get(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(Shapes.id("vertical_slab/minecraft/stone_slab")));
+            if (slab.getBurnOdds() == 0 || !slab.equals(upright) || stone.getBurnOdds() != 0) {
+                found.add("a vertical oak slab burns otherwise than an oak slab");
+            }
+            return found;
+        });
+        check("other mods and the game hear what is in a space", wrong.isEmpty(), wrong);
+    }
+
+    private void placeOn(String item, double x, double y, double z) {
+        give(item, 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(x, y, z);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+    }
+
+    private boolean isWet(int x) {
+        return game.getServer().computeOnServer(server -> server.overworld().getFluidState(space(x))
+                .isSourceOfType(net.minecraft.world.level.material.Fluids.WATER));
     }
 
     /** The host first, as it stands in the space, then the other pieces. */
