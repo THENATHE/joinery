@@ -51,6 +51,11 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("remote-helper".equals(System.getProperty("joinery.qa.scenario"))) {
+                remoteHelper();
+                write();
+                return;
+            }
             if ("operator".equals(System.getProperty("joinery.qa.scenario"))) {
                 operator();
                 write();
@@ -59,6 +64,20 @@ public final class JoineryQa implements FabricClientGameTest {
             if ("faults".equals(System.getProperty("joinery.qa.scenario"))) {
                 openWorld();
                 faults();
+                game.close();
+                write();
+                return;
+            }
+            if ("helper".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                helperRound();
+                command("tick freeze");
+                pulseBeforeLeaving();
+                var save = game.getWorldSave();
+                game.close();
+                game = save.open();
+                game.getConnection().waitForChunksRender();
+                checkProbeAfterReload();
                 game.close();
                 write();
                 return;
@@ -78,6 +97,7 @@ public final class JoineryQa implements FabricClientGameTest {
                 game = save.open();
                 game.getConnection().waitForChunksRender();
                 checkReloaded();
+                checkProbeAfterReload();
                 game.close();
             }
         } catch (Throwable problem) {
@@ -116,7 +136,9 @@ public final class JoineryQa implements FabricClientGameTest {
             withLiteLights();
         }
         settings();
+        helperRound();
         startWaitBeforeLeaving();
+        pulseBeforeLeaving();
         var save = game.getWorldSave();
         game.close();
         return save;
@@ -192,6 +214,56 @@ public final class JoineryQa implements FabricClientGameTest {
         check("and keeps it when a light beside it goes", remoteLightAt(pos) == 15 && remoteLightAt(pos.east(2)) == 13,
                 remoteLightAt(pos) + " " + remoteLightAt(pos.east(2)));
         picture("remote-light");
+    }
+
+    /** On a dedicated server: the visual building helper, also where the server has no Joinery, and the redstone probe. */
+    private void remoteHelper() {
+        joinServer();
+        boolean withMod = context.computeOnClient(client -> com.thenathe.joinery.config.ServerSettings.received() != null);
+        check("the server has the mod or not, as asked", withMod != Boolean.getBoolean("joinery.qa.withoutMod"), withMod);
+        console("gamemode survival @a", "time set noon", "fill -2 -61 0 8 -61 8 stone", "fill -2 -60 0 8 -58 8 air", "tp @a 0.5 -60 1.2 0 30",
+                "item replace entity @a weapon.mainhand with oak_door");
+        client(config -> config.visualHelper = true);
+        look(0.5, -60, 3.5);
+        var shown = ghost();
+        picture("remote-helper");
+        click(0.5, -60, 3.5);
+        context.waitTicks(10);
+        check("the visual helper shows the door a click places", shown.size() == 2 && context.computeOnClient(client ->
+                shown.entrySet().stream().allMatch(part -> client.level.getBlockState(part.getKey()).equals(part.getValue()))), shown);
+        client(config -> config.visualHelper = false);
+        if (!withMod) {
+            return;
+        }
+        BlockPos dust = new BlockPos(4, -60, 3);
+        console("setblock 4 -60 3 redstone_wire", "tp @a 4.5 -60 1.2 0 30", "item replace entity @a weapon.mainhand with joinery:redstone_probe");
+        List<String> seen = new ArrayList<>();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.level != null) {
+                seen.add(client.level.getBlockState(dust).toString());
+            }
+        });
+        click(4.5, -59.95, 3.5);
+        context.waitTicks(20);
+        check("the probe lights dust for a moment", seen.stream().anyMatch(state -> state.contains("power=15"))
+                && seen.getLast().contains("power=0"), seen.getLast());
+        console("setblock 5 -60 3 redstone_block");
+        String read = read(4.5, -59.95, 3.5);
+        context.waitTicks(10);
+        check("and reads it without breaking it", read.startsWith("Redstone Dust: power 15") && context.computeOnClient(client ->
+                client.level.getBlockState(dust).is(Blocks.REDSTONE_WIRE)), read);
+        // What a changed client could send: to mine with the probe in hand, and to read from far away.
+        console("setblock 4 -60 4 short_grass", "gamemode creative @a");
+        context.runOnClient(client -> client.getConnection().send(new net.minecraft.network.protocol.game.ServerboundPlayerActionPacket(
+                net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, dust, net.minecraft.core.Direction.UP)));
+        context.runOnClient(client -> chat.clear());
+        BlockPos far = new BlockPos(4, -61, 40);
+        context.runOnClient(client -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                new com.thenathe.joinery.probe.RedstoneProbe.Read(new net.minecraft.world.phys.BlockHitResult(
+                        net.minecraft.world.phys.Vec3.atCenterOf(far), net.minecraft.core.Direction.UP, far, false))));
+        context.waitTicks(20);
+        check("the server refuses to break with the probe and to read out of reach", chat.isEmpty() && context.computeOnClient(client ->
+                client.level.getBlockState(dust).is(Blocks.REDSTONE_WIRE)), chat);
     }
 
     private void joinServer() {
@@ -2008,6 +2080,415 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(3);
         picture("ghost-whole-block");
         context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().ghostBlocks = com.thenathe.joinery.client.GhostWhen.PLACING);
+    }
+
+    // ---- ghosts without shared placing, and the redstone probe -----------------------------------
+
+    private void helperRound() {
+        // The settings checks end with shared spaces switched off.
+        game.getServer().runOnServer(server -> com.thenathe.joinery.config.ServerSettings.get().sharedSpaces = true);
+        context.runOnClient(client -> com.thenathe.joinery.config.ServerSettings.received().sharedSpaces = true);
+        smallPlacing(true);
+        ghostsOfTwoBlocks();
+        visualHelper();
+        probeRecipe();
+        probePower();
+        probeSmallPower();
+        probeReadings();
+        probeLimits();
+    }
+
+    private void client(java.util.function.Consumer<com.thenathe.joinery.client.ClientConfig> change) {
+        context.runOnClient(client -> change.accept(com.thenathe.joinery.client.ClientConfig.get()));
+    }
+
+    private Map<BlockPos, net.minecraft.world.level.block.state.BlockState> ghost() {
+        context.waitTicks(3);
+        return context.computeOnClient(client -> {
+            Map<BlockPos, net.minecraft.world.level.block.state.BlockState> shown = new LinkedHashMap<>();
+            com.thenathe.joinery.client.PlacementGhost.shown().forEach(part -> shown.put(part.pos(), part.piece().state()));
+            return shown;
+        });
+    }
+
+    private void ghostsOfTwoBlocks() {
+        BlockPos spot = new BlockPos(420, -60, 4);
+        command("fill 416 -61 1 446 -61 9 grass_block");
+        stand(420.5, -60, 1.5, 0, 30);
+        give("minecraft:red_bed", 1);
+        look(420.5, -60, 4.5);
+        check("no ghost for a bed without shared placing", ghost().isEmpty(), ghost());
+
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        var held = ghost();
+        picture("ghost-bed-key");
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.getInput().pressKey(InputConstants.KEY_J);
+        var toggled = ghost();
+        context.getInput().pressKey(InputConstants.KEY_J);
+        client(config -> config.ghostBlocks = com.thenathe.joinery.client.GhostWhen.ALWAYS);
+        var always = ghost();
+        check("the ghost of a bed shows both halves, with the key, the toggle and always on", held.size() == 2
+                && held.containsKey(spot) && held.containsKey(spot.south()) && held.equals(toggled) && held.equals(always),
+                held + " " + toggled + " " + always);
+        command("setblock 420 -60 5 stone");
+        check("no ghost where the bed's other half doesn't fit", ghost().isEmpty(), ghost());
+        command("setblock 420 -60 5 air");
+
+        for (String item : List.of("red_bed", "oak_door", "rose_bush", "sunflower", "iron_door")) {
+            give("minecraft:" + item, 1);
+            look(420.5, -60, 4.5);
+            var shown = ghost();
+            picture("ghost-" + item);
+            click(420.5, -60, 4.5);
+            var placed = game.getServer().computeOnServer(server -> {
+                Map<BlockPos, net.minecraft.world.level.block.state.BlockState> there = new LinkedHashMap<>();
+                shown.keySet().forEach(pos -> there.put(pos, server.overworld().getBlockState(pos)));
+                return there;
+            });
+            check("the ghost of " + item + " is the two blocks a click places", shown.size() == 2 && shown.equals(placed), shown + " " + placed);
+            command("fill 419 -60 3 421 -58 6 air");
+            command("kill @e[type=item]");
+        }
+        client(config -> config.ghostBlocks = com.thenathe.joinery.client.GhostWhen.PLACING);
+    }
+
+    private void visualHelper() {
+        client(config -> config.visualHelper = true);
+        command("setblock 424 -60 4 oak_slab");
+        stand(424.5, -60, 1.5, 0, 30);
+        for (String item : List.of("lantern", "stone", "oak_stairs", "oak_slab", "red_bed", "redstone")) {
+            command("setblock 426 -60 4 air");
+            stand(426.5, -60, 1.5, 0, 30);
+            give("minecraft:" + item, 1);
+            look(426.25, -60, 4.25);
+            var shown = ghost();
+            click(426.25, -60, 4.25);
+            var placed = game.getServer().computeOnServer(server -> shown.entrySet().stream()
+                    .allMatch(part -> server.overworld().getBlockState(part.getKey()).equals(part.getValue())));
+            check("the visual helper shows " + item + " where an ordinary click puts it", !shown.isEmpty() && placed
+                    && cellAt(new BlockPos(426, -60, 4)) == null, shown + " " + blockAt(new BlockPos(426, -60, 4)));
+            command("fill 426 -60 4 426 -60 5 air");
+        }
+        give("minecraft:scaffolding", 4);
+        command("setblock 428 -60 4 scaffolding");
+        stand(428.5, -60, 1.5, 0, 30);
+        look(428.5, -59.5, 4.01);
+        var scaffolding = ghost();
+        click(428.5, -59.5, 4.01);
+        check("scaffolding is shown on top of the tower that is clicked", scaffolding.size() == 1
+                && scaffolding.containsKey(new BlockPos(428, -59, 4)) && blockAt(new BlockPos(428, -59, 4)).contains("scaffolding"), scaffolding);
+
+        client(config -> config.ghost = false);
+        give("minecraft:oak_door", 1);
+        stand(431.5, -60, 1.5, 0, 25);
+        look(431.5, -60, 4.5);
+        check("the visual helper shows ghosts with the ordinary ones switched off", ghost().size() == 2, ghost());
+        picture("visual-helper");
+        client(config -> config.ghost = true);
+        command("setblock 434 -60 4 stone");
+        give("minecraft:item_frame", 1);
+        stand(434.5, -60, 1.5, 0, 20);
+        look(434.5, -59.5, 4);
+        context.waitTicks(3);
+        check("and where a frame would hang", context.computeOnClient(client -> com.thenathe.joinery.client.MountGhost.outline()) != null, "");
+
+        context.runOnClient(client -> {
+            for (var key : client.options.keyMappings) {
+                if (key.getName().equals("key.joinery.visual_helper")) {
+                    key.setKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_K));
+                }
+            }
+            net.minecraft.client.KeyMapping.resetMapping();
+        });
+        context.getInput().pressKey(InputConstants.KEY_K);
+        context.waitTicks(3);
+        check("a key switches the visual helper off", !context.computeOnClient(client ->
+                com.thenathe.joinery.client.ClientConfig.get().visualHelper), "");
+        give("minecraft:stone", 1);
+        look(434.5, -60, 3.5);
+        check("and then there is no ghost for an ordinary click", ghost().isEmpty(), ghost());
+        client(config -> config.visualHelper = false);
+    }
+
+    private void setProbeRule(boolean on) {
+        game.getServer().runOnServer(server -> com.thenathe.joinery.config.ServerSettings.get().redstoneProbe = on);
+        context.runOnClient(client -> com.thenathe.joinery.config.ServerSettings.received().redstoneProbe = on);
+    }
+
+    private ItemStack crafted(net.minecraft.world.item.Item... grid) {
+        return game.getServer().computeOnServer(server -> {
+            var input = net.minecraft.world.item.crafting.CraftingInput.of(2, 2, java.util.Arrays.stream(grid).map(ItemStack::new).toList());
+            return server.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, server.overworld())
+                    .map(recipe -> recipe.value().assemble(input)).orElse(ItemStack.EMPTY);
+        });
+    }
+
+    private void probeRecipe() {
+        var probe = com.thenathe.joinery.probe.RedstoneProbe.ITEM;
+        List<ItemStack> made = List.of(crafted(Items.GOLD_INGOT, Items.REDSTONE, Items.AIR, Items.FLINT),
+                crafted(Items.GOLD_INGOT, Items.AIR, Items.REDSTONE, Items.FLINT));
+        check("flint, gold and redstone in either corner make a redstone probe", made.stream().allMatch(stack -> stack.is(probe)
+                && stack.getCount() == 1 && !stack.isDamageableItem()), made);
+        setProbeRule(false);
+        check("and nothing with the world rule off", crafted(Items.GOLD_INGOT, Items.REDSTONE, Items.AIR, Items.FLINT).isEmpty(), "");
+        setProbeRule(true);
+        setRedstoneRule(false);
+        check("the rule for redstone in shared spaces doesn't matter to it",
+                crafted(Items.GOLD_INGOT, Items.REDSTONE, Items.AIR, Items.FLINT).is(probe), "");
+        setRedstoneRule(true);
+    }
+
+    private java.util.function.Predicate<net.minecraft.server.level.ServerLevel> watched;
+    private int watchedTicks;
+    private boolean watching;
+
+    /** On how many game ticks something was so, from an action until ticks later. */
+    private int ticksWhile(java.util.function.Predicate<net.minecraft.server.level.ServerLevel> condition, int ticks, Runnable action) {
+        if (!watching) {
+            watching = true;
+            net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_LEVEL_TICK.register(level -> {
+                if (watched != null && level.dimension() == net.minecraft.world.level.Level.OVERWORLD && watched.test(level)) {
+                    watchedTicks++;
+                }
+            });
+        }
+        game.getServer().runOnServer(server -> {
+            watchedTicks = 0;
+            watched = condition;
+        });
+        action.run();
+        context.waitTicks(ticks);
+        return game.getServer().computeOnServer(server -> {
+            watched = null;
+            return watchedTicks;
+        });
+    }
+
+    private static java.util.function.Predicate<net.minecraft.server.level.ServerLevel> shows(int x, int y, int z, String property) {
+        return level -> level.getBlockState(new BlockPos(x, y, z)).toString().contains(property);
+    }
+
+    private int probed(double x, double y, double z, java.util.function.Predicate<net.minecraft.server.level.ServerLevel> condition) {
+        return ticksWhile(condition, 14, () -> click(x, y, z));
+    }
+
+    private void probePower() {
+        command("fill 450 -61 0 500 -61 7 stone");
+        command("fill 451 -60 3 453 -60 3 redstone_wire");
+        command("setblock 454 -60 3 redstone_lamp");
+        stand(452.5, -60, 1.2, 0, 30);
+        give("joinery:redstone_probe", 1);
+        int dust = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        check("a right click lights dust for one redstone tick", dust == 2 && dustAt(452).contains("power=0"), dust + dustAt(452));
+        int lamp = probed(452.5, -59.95, 3.5, shows(454, -60, 3, "lit=true"));
+        check("and the lamp at the end of the dust flashes", lamp > 0 && !lit(454), lamp);
+
+        // Two repeaters side by side, of which one is clicked.
+        command("setblock 458 -60 3 repeater[facing=west]");
+        command("setblock 458 -60 4 repeater[facing=west]");
+        command("setblock 459 -60 3 redstone_lamp");
+        stand(458.5, -60, 1.2, 0, 30);
+        int repeated = probed(458.2, -59.87, 3.4, shows(459, -60, 3, "lit=true"));
+        int locked = probed(458.2, -59.87, 3.4, shows(458, -60, 3, "locked=true"));
+        check("a repeater passes the tick on, without being locked or set", repeated > 0 && locked == 0 && !lit(459)
+                && dustAt(458).contains("delay=1") && dustAt(458).contains("powered=false"), repeated + " " + locked + dustAt(458));
+        check("the repeater beside it gets nothing", probed(458.2, -59.87, 3.4, shows(458, -60, 4, "powered=true")) == 0, "");
+
+        command("setblock 462 -60 3 comparator[facing=west]");
+        command("setblock 463 -60 3 redstone_lamp");
+        stand(462.5, -60, 1.2, 0, 30);
+        int compared = probed(462.2, -59.87, 3.4, shows(463, -60, 3, "lit=true"));
+        check("a comparator passes it on too, and keeps its mode", compared > 0 && !lit(463)
+                && dustAt(462).contains("mode=compare"), compared + dustAt(462));
+
+        command("setblock 466 -60 3 piston[facing=up]");
+        command("setblock 466 -59 3 gold_block");
+        stand(466.5, -60, 1.2, 0, 20);
+        int pushed = probed(466.5, -59.7, 3, shows(466, -58, 3, "gold_block"));
+        check("a piston pushes", pushed > 0, pushed + dustAt(466));
+
+        command("setblock 470 -60 3 redstone_lamp");
+        stand(470.5, -60, 1.2, 0, 20);
+        int clickedLamp = probed(470.5, -59.5, 3, shows(470, -60, 3, "lit=true"));
+        check("a lamp that is clicked flashes", clickedLamp > 0 && !lit(470), clickedLamp);
+
+        // A solid block is powered as by a button on it: through it, and around the button.
+        command("setblock 474 -60 3 stone");
+        command("setblock 474 -60 4 redstone_wire");
+        command("setblock 475 -60 2 redstone_lamp");
+        stand(473.5, -60, 1.2, -20, 20);
+        int through = probed(474.5, -59.5, 3, shows(474, -60, 4, "power=15"));
+        int beside = probed(474.5, -59.5, 3, shows(475, -60, 2, "lit=true"));
+        check("a stone block powers the dust behind it, and what is beside the clicked face", through == 2 && beside > 0, through + " " + beside);
+        command("setblock 477 -60 3 glass");
+        command("setblock 477 -59 3 redstone_wire");
+        command("setblock 477 -60 4 redstone_wire");
+        stand(477.5, -60, 1.2, 0, 20);
+        check("glass passes nothing on", probed(477.5, -59.5, 3, shows(477, -60, 4, "power=15")) == 0
+                && probed(477.5, -59.5, 3, shows(477, -59, 3, "power=15")) == 0, "");
+
+        command("setblock 480 -60 3 redstone_torch");
+        stand(480.5, -60, 1.2, 0, 30);
+        int out = probed(480.5, -59.5, 3.5, shows(480, -60, 3, "lit=false"));
+        check("a redstone torch goes out for a moment", out > 0 && lit(480), out + dustAt(480));
+
+        command("setblock 483 -60 3 lever[face=floor]");
+        command("setblock 484 -60 3 chest");
+        stand(483.5, -60, 1.2, 0, 30);
+        click(483.5, -59.8, 3.5);
+        check("the probe doesn't switch a lever", dustAt(483).contains("powered=false"), dustAt(483));
+        click(484.5, -59.4, 3.5);
+        check("or open a chest", context.computeOnClient(client -> client.gui.screen() == null), "");
+        check("the probe isn't used up", held().is(com.thenathe.joinery.probe.RedstoneProbe.ITEM) && held().getDamageValue() == 0, held());
+
+        int before = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        setProbeRule(false);
+        int ruled = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        setProbeRule(true);
+        setRedstoneRule(false);
+        stand(452.5, -60, 1.2, 0, 30);
+        int separate = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        setRedstoneRule(true);
+        check("with its rule off the probe does nothing, and the other redstone rule doesn't matter", ruled == 0 && separate == 2,
+                before + " " + ruled + " " + separate);
+    }
+
+    /** Quarter-size pieces get the tick one at a time. */
+    private void probeSmallPower() {
+        BlockPos pos = new BlockPos(490, -60, 3);
+        command("setblock 491 -60 3 redstone_lamp");
+        stand(490.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 490.75, 3.25);
+        placeSmall("minecraft:redstone", 490.25, 3.75);
+        give("joinery:redstone_probe", 1);
+        int line = probed(490.75, -59.95, 3.25, level -> strengthIn(level, pos, 4, -4) == 30);
+        int other = probed(490.75, -59.95, 3.25, level -> strengthIn(level, pos, -4, 4) > 0);
+        int lamp = probed(490.75, -59.95, 3.25, shows(491, -60, 3, "lit=true"));
+        check("a small line gets the tick and gives it on, the line across from it doesn't", line == 2 && other == 0 && lamp > 0
+                && strengths(pos).equals(List.of(0, 0)) && !lit(491), line + " " + other + " " + lamp + piecesAt(pos));
+
+        BlockPos repeating = new BlockPos(494, -60, 3);
+        command("setblock 495 -60 3 redstone_lamp");
+        stand(492.5, -60, 3.5, -90, 30);
+        placeSmall("minecraft:repeater", 494.75, 3.25);
+        give("joinery:redstone_probe", 1);
+        int repeated = probed(494.75, -59.95, 3.25, shows(495, -60, 3, "lit=true"));
+        check("a small repeater passes the tick on and keeps its delay", repeated > 0 && !lit(495)
+                && piecesAt(repeating).toString().contains("delay=1") && !piecesAt(repeating).toString().contains("powered=true"),
+                repeated + " " + piecesAt(repeating));
+
+        // Small dust on a slab: a click on the slab is a button in that space.
+        BlockPos raised = new BlockPos(498, -60, 3);
+        command("setblock 498 -60 3 oak_slab");
+        stand(498.5, -60, 1.2, 0, 30);
+        give("minecraft:redstone", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(498.25, -59.5, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        give("joinery:redstone_probe", 1);
+        int onSlab = probed(498.75, -59.5, 3.75, level -> strengthIn(level, raised, -4, -4) == 30);
+        check("a click on the slab powers the small dust on it", onSlab == 2 && strengths(raised).equals(List.of(0)),
+                onSlab + " " + piecesAt(raised));
+    }
+
+    private static int strengthIn(net.minecraft.server.level.ServerLevel level, BlockPos pos, int dx, int dz) {
+        Cell cell = CellLevel.of(level).get(pos);
+        return cell == null ? -1 : cell.parts().stream().filter(com.thenathe.joinery.cells.Mini::isWire)
+                .filter(piece -> piece.dx() == dx && piece.dz() == dz).mapToInt(Piece::data).findFirst().orElse(-1);
+    }
+
+    private final List<String> chat = new ArrayList<>();
+    private boolean listening;
+
+    /** What the chat says after a left click. */
+    private String read(double x, double y, double z) {
+        if (!listening) {
+            listening = true;
+            net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register((message, overlay) -> chat.add(message.getString()));
+        }
+        look(x, y, z);
+        context.waitTicks(3);
+        context.runOnClient(client -> chat.clear());
+        context.getInput().holdKeyFor(options -> options.keyAttack, 8);
+        context.waitTicks(6);
+        return context.computeOnClient(client -> String.join("|", chat));
+    }
+
+    private void probeReadings() {
+        command("setblock 450 -60 3 redstone_block");
+        for (String mode : List.of("creative", "survival")) {
+            command("gamemode " + mode + " @a");
+            stand(452.5, -60, 1.2, 0, 30);
+            String dust = read(452.5, -59.95, 3.5);
+            check("a left click in " + mode + " reads dust once and doesn't break it", dust.startsWith("Redstone Dust: power 14")
+                    && !dust.contains("|") && dust.contains("Gets: ") && dust.contains("Gives: ") && !dust.contains("Gets: below") && dustAt(452).contains("redstone_wire"), dust);
+        }
+        picture("probe-reading");
+        String under = read(454.5, -59.5, 3);
+        check("a lamp says that dust powers it weakly", under.contains("weakly powered 13"), under);
+        command("setblock 474 -60 2 lever[face=wall,facing=north,powered=true]");
+        stand(474.5, -60, 5.8, 180, 25);
+        String stone = read(474.5, -59.05, 3.5);
+        check("a stone block with a lever on says that it is strongly powered", stone.contains("Stone: strongly powered 15")
+                && stone.contains("Gives: 15 on every side"), stone);
+        command("setblock 458 -60 3 repeater[facing=west,delay=3]");
+        stand(458.5, -60, 1.2, 0, 30);
+        String repeater = read(458.5, -59.87, 3.2);
+        check("a repeater gives its delay and lock", repeater.startsWith("Redstone Repeater: off, delay 3, not locked"), repeater);
+        command("setblock 461 -60 3 redstone_block");
+        command("setblock 462 -60 3 comparator[facing=west,mode=subtract]");
+        context.waitTicks(6);
+        stand(462.5, -60, 1.2, 0, 30);
+        String comparator = read(462.5, -59.87, 3.2);
+        check("a comparator gives its mode and output", comparator.startsWith("Redstone Comparator: on, subtracts, output 15"), comparator);
+        command("setblock 490 -60 2 redstone_block");
+        context.waitTicks(4);
+        stand(490.5, -60, 5.5, 180, 30);
+        String small = read(490.75, -59.95, 3.25);
+        check("a small line gives its own strength", small.startsWith("Small Redstone Dust: power 15, 30 of 30 along the line"), small);
+        check("and is still there", smallAt(new BlockPos(490, -60, 3)).size() == 2, piecesAt(new BlockPos(490, -60, 3)));
+        command("setblock 490 -60 2 air");
+        String slab = read(498.75, -59.6, 3);
+        stand(498.5, -60, 1.2, 0, 20);
+        slab = read(498.75, -59.6, 3);
+        check("a piece of a shared space is named, with the signals of the space", slab.startsWith("Oak Slab")
+                && slab.contains("The space gets: nothing"), slab);
+    }
+
+    private void probeLimits() {
+        command("setblock 450 -60 3 air");
+        stand(452.5, -60, 1.2, 0, 30);
+        context.waitTicks(4);
+        command("gamemode adventure @a");
+        int adventure = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        check("in adventure mode the probe gives no power", adventure == 0, adventure);
+        command("gamemode spectator @a");
+        context.waitTicks(3);
+        int spectator = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        String read = read(452.5, -59.95, 3.5);
+        check("spectators can neither use nor read it", spectator == 0 && read.isEmpty(), spectator + read);
+        command("gamemode survival @a");
+        stand(452.5, -60, 1.2, 0, 30);
+        setProbeRule(false);
+        String ruled = read(452.5, -59.95, 3.5);
+        context.waitTicks(4);
+        check("with the rule off a left click mines as with any item", ruled.isEmpty() && dustAt(452).contains("air"), ruled + dustAt(452));
+        setProbeRule(true);
+        command("setblock 452 -60 3 redstone_wire");
+    }
+
+    /** Leaves dust lit by the probe in a world that stands still, for {@link #checkProbeAfterReload}. */
+    private void pulseBeforeLeaving() {
+        game.getServer().runOnServer(server -> com.thenathe.joinery.cells.Pulses.start(server.overworld(),
+                new net.minecraft.world.phys.BlockHitResult(new net.minecraft.world.phys.Vec3(452.5, -59.95, 3.5), net.minecraft.core.Direction.UP,
+                        new BlockPos(452, -60, 3), false)));
+        check("the power lasts while the game is stopped", dustAt(452).contains("power=15"), dustAt(452));
+    }
+
+    private void checkProbeAfterReload() {
+        check("dust isn't left lit when the world is closed during the tick", dustAt(452).contains("redstone_wire")
+                && dustAt(452).contains("power=0"), dustAt(452));
     }
 
     // ---- what stands on, hangs from, is mined in or happens to a shared space --------------------

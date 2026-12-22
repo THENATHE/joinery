@@ -227,7 +227,7 @@ class JoineryTest {
     void settingsFillInWhatIsMissingAndStayInRange() {
         ServerSettings settings = ServerSettings.fromJson("{\"piecesPerSpace\": 400}");
         assertEquals(ServerSettings.MOST_PIECES, settings.piecesPerSpace);
-        assertTrue(settings.sharedSpaces && settings.offGridMounts);
+        assertTrue(settings.sharedSpaces && settings.offGridMounts && settings.redstoneProbe);
         assertEquals(2, ServerSettings.fromJson("{\"piecesPerSpace\": 0}").piecesPerSpace);
         assertThrows(JsonParseException.class, () -> ServerSettings.fromJson(""));
     }

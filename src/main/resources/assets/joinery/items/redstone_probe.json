@@ -1,0 +1,6 @@
+{
+    "model": {
+        "type": "minecraft:model",
+        "model": "joinery:item/redstone_probe"
+    }
+}

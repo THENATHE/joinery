@@ -1,0 +1,19 @@
+{
+    "parent": "minecraft:recipes/root",
+    "criteria": {
+        "has_flint": {
+            "trigger": "minecraft:inventory_changed",
+            "conditions": { "items": [{ "items": "minecraft:flint" }] }
+        },
+        "has_redstone": {
+            "trigger": "minecraft:inventory_changed",
+            "conditions": { "items": [{ "items": "minecraft:redstone" }] }
+        },
+        "has_the_recipe": {
+            "trigger": "minecraft:recipe_unlocked",
+            "conditions": { "recipes": "joinery:redstone_probe" }
+        }
+    },
+    "requirements": [["has_the_recipe", "has_flint", "has_redstone"]],
+    "rewards": { "recipes": ["joinery:redstone_probe"] }
+}

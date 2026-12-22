@@ -1,0 +1,12 @@
+{
+    "type": "joinery:redstone_probe",
+    "category": "equipment",
+    "ingredients": [
+        "minecraft:gold_ingot",
+        "minecraft:flint",
+        "minecraft:redstone"
+    ],
+    "result": {
+        "id": "joinery:redstone_probe"
+    }
+}

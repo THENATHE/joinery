@@ -15,6 +15,7 @@ All of them can be changed under Options > Controls > Joinery.
 | V (hold), holding a painting | Choose the size of the paintings you hang, or Auto for the largest that fits. |
 | Sneak + use on an item frame, empty hand, with Left Alt or J | Make the frame invisible, or visible again. |
 | B | Turn all carried shapes back into blocks and stack them. |
+| Not set | Visual building helper on or off. |
 | Not set | Open the settings. |
 
 Without a key held or switched on, clicks place blocks as they always have.
@@ -49,6 +50,16 @@ Without a key held or switched on, clicks place blocks as they always have.
   beside them; small comparators compare, subtract and read a container or an item frame behind them. A repeater or
   comparator that is waiting when the world is closed goes on from there. Water washes small redstone
   away. One setting switches between small and full size.
+- **Redstone probe.** Flint, a gold ingot and redstone dust, in any arrangement as for flint and steel. It never wears
+  out.
+  - *Right click* gives a spot one redstone tick of power at strength 15. Dust, a repeater, a comparator or a redstone
+    torch is powered itself, and a small piece without the others in its space. Any other block is powered as by a button on
+    the clicked face for that long: the block, what it passes the power on to, and what lies around the button. The
+    click goes to the probe, so it doesn't open a chest or switch a lever.
+  - *Left click* says in the chat what is there: the power of dust, the delay and lock of a repeater, the mode and output
+    of a comparator, whether a block is strongly or weakly powered, and the signal it gets and gives on each side. In a
+    shared space it reads the piece you look at. It never breaks the block, also in creative mode.
+  - A world rule turns the probe off. Adventure mode can read but not power; spectators can do neither.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -68,10 +79,11 @@ Without a key held or switched on, clicks place blocks as they always have.
 
 Open them from Mod Menu (optional) or with the settings key. Your own choices are the ghost, the snap distance for
 frames and paintings, wheel or strip, and what the B key covers. The ghost has a choice for each kind of thing (small
-blocks, shapes, other blocks, frames and paintings): only with shared placing, or always. "Place anywhere in the
+blocks, shapes, other blocks, frames and paintings): only with shared placing, or always. "Visual building helper" shows
+all of them for every ordinary click, whatever those choices and "Show the ghost" say, and turns nothing else on. "Place anywhere in the
 space" puts a block wherever there is room in the space you click, without aiming at a quarter. "Redstone with shared
-placing" chooses between small redstone in a quarter and full-size dust that takes the whole space. Operators can also turn shared spaces or off-grid
-hanging off for the whole world and limit how many blocks fit in a space. That leaves everything already built as it is.
+placing" chooses between small redstone in a quarter and full-size dust that takes the whole space. Operators can also turn shared spaces, off-grid
+hanging or the redstone probe off for the whole world and limit how many blocks fit in a space. That leaves everything already built as it is.
 
 The files are `config/joinery-client.json` and `config/joinery-server.json`.
 
@@ -84,6 +96,9 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 - A fence in a quarter beside full-size dust can still be jumped over: the game only looks at the dust there.
 - Two walls in quarters and nothing else are both ends of a row, so they look like two posts side by side. A wall in a
   quarter doesn't join a pane or fence gate in a quarter or beside it.
+- A lily pad has no ghost on water, and the ghost doesn't know when a click would open or use a block instead.
+- The redstone probe doesn't change what a full-size comparator reads from a container behind it. With its rule off the recipe
+  still shows in the recipe book, but gives nothing.
 - The always-on ghost outlines a painting hung the ordinary way at its size when you picked one. Left on Auto it
   outlines the face you click, because the game only picks the painting when it is hung.
 

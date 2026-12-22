@@ -109,6 +109,7 @@ public final class JoinerySettings {
                 .add(Setting.slider("pieces_per_space", defaults.piecesPerSpace, 2, ServerSettings.MOST_PIECES, 1,
                         value -> Component.literal(Integer.toString(value)), () -> settings.piecesPerSpace, value -> settings.piecesPerSpace = value))
                 .add(toggle("redstone_pieces", defaults.redstonePieces, () -> settings.redstonePieces, value -> settings.redstonePieces = value))
+                .add(toggle("redstone_probe", defaults.redstoneProbe, () -> settings.redstoneProbe, value -> settings.redstoneProbe = value))
                 .add(toggle("off_grid_mounts", defaults.offGridMounts, () -> settings.offGridMounts, value -> settings.offGridMounts = value));
     }
 

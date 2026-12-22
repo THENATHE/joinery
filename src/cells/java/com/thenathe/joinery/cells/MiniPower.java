@@ -23,6 +23,9 @@ final class MiniPower {
 
     /** Power, zero to fifteen, a line gets from outside its network, apart from full-size dust. */
     static int intoLine(ServerLevel level, Spot line) {
+        if (Pulses.powers(level, line)) {
+            return 15;
+        }
         BlockPos pos = line.pos();
         MiniLinks.View view = MiniLinks.View.of(level);
         int power = fromSwitches(level, line);
@@ -191,7 +194,7 @@ final class MiniPower {
 
     /** The signal behind a repeater or comparator. A lit torch in its space counts as that, whichever way it faces. */
     static int intoRear(ServerLevel level, Spot spot, Piece diode) {
-        if (SharedTorches.powers(level, spot.pos())) {
+        if (SharedTorches.powers(level, spot.pos()) || Pulses.powers(level, spot)) {
             return 15;
         }
         Direction back = diode.state().getValue(BlockStateProperties.HORIZONTAL_FACING);

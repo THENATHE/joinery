@@ -30,6 +30,8 @@ public final class ServerSettings {
      * redstone part only places as in vanilla.
      */
     public boolean redstonePieces = true;
+    /** The redstone probe. Off, its recipe gives nothing and the item does nothing. */
+    public boolean redstoneProbe = true;
 
     public static ServerSettings get() {
         if (current == null) {
