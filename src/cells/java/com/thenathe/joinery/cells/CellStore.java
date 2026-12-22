@@ -9,7 +9,6 @@ import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * The shared cells of one level's loaded chunks. Collision, light and drawing ask about every block they touch, so
@@ -88,10 +87,5 @@ public final class CellStore {
 
     public void removeChunk(ChunkPos chunk) {
         forEachIn(chunk, (pos, cell) -> put(pos.asLong(), null));
-    }
-
-    public int lightEmission(long pos, BlockState state) {
-        Cell cell = get(pos);
-        return cell == null ? state.getLightEmission() : cell.lightEmission(state);
     }
 }

@@ -102,7 +102,7 @@ class JoineryTest {
         Cell cell = new Cell(0, 0, 0, List.of(lantern));
         assertEquals(lantern, cell.pieceAt(host, new Vec3(0.75, 0.7, 0.57)));
         assertEquals(host, cell.pieceAt(host, new Vec3(0.2, 0.5, 0.2)).state());
-        assertEquals(15, cell.lightEmission(host));
+        assertEquals(15, cell.partsLight());
         assertFalse(cell.collision(host).isEmpty());
     }
 

@@ -122,8 +122,9 @@ public final class Cell {
         return known;
     }
 
-    public int lightEmission(BlockState host) {
-        int light = host.getLightEmission();
+    /** How bright the brightest piece besides the host is. */
+    public int partsLight() {
+        int light = 0;
         for (Piece part : parts) {
             light = Math.max(light, part.state().getLightEmission());
         }

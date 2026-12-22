@@ -4,7 +4,9 @@
     "compatibilityLevel": "JAVA_25",
     "mixins": [
         "AlternateCurrentNodeAccessor",
-        "AlternateCurrentWireHandlerMixin"
+        "AlternateCurrentWireHandlerMixin",
+        "ScalableLuxBlockEngineMixin",
+        "ScalableLuxEngineMixin"
     ],
     "injectors": { "defaultRequire": 0 }
 }
