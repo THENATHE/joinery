@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CopperParts;
+import com.thenathe.joinery.cells.Posts;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -76,7 +77,7 @@ abstract class BlockStateBaseMixin {
         }
     }
 
-    /** And the fences beside the space don't reach for the post. A raised block isn't dropped for what is under the space. */
+    /** And a fence beside the space reaches for the posts on its side of it, and for no others. A raised block isn't dropped for what is under the space. */
     @ModifyReturnValue(method = "updateShape", at = @At("RETURN"))
     private BlockState joinery$noArmTowardsPost(BlockState updated, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
             Direction direction, BlockPos neighbourPos, BlockState neighbourState, RandomSource random) {
@@ -85,9 +86,13 @@ abstract class BlockStateBaseMixin {
             Cell cell = CellLevel.find(level, pos);
             return cell != null && cell.host(asState()).dy() != 0 ? asState() : updated;
         }
-        if (updated.getBlock() instanceof CrossCollisionBlock && direction.getAxis().isHorizontal()
-                && joinery$isPost(level, neighbourPos, neighbourState)) {
-            return updated.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(direction), false);
+        if (updated.getBlock() instanceof CrossCollisionBlock && direction.getAxis().isHorizontal()) {
+            Cell cell = CellLevel.find(level, neighbourPos);
+            if (cell != null && !Posts.in(cell, neighbourState).isEmpty()) {
+                // An arm only towards posts that stand on this side of their space.
+                return updated.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(direction),
+                        Posts.reaches(cell, neighbourState, direction.getOpposite(), updated));
+            }
         }
         return updated;
     }

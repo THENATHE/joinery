@@ -75,6 +75,7 @@ public final class JoineryQa implements FabricClientGameTest {
         coverings();
         posts();
         plants();
+        rails();
         anywhere();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
@@ -789,6 +790,57 @@ public final class JoineryQa implements FabricClientGameTest {
         context.getInput().releaseKey(InputConstants.KEY_LALT);
         List<Piece> around = piecesAt(second);
         check("never a fifth post", around.size() == 4 && around.stream().allMatch(Piece::isMoved), around);
+    }
+
+    /** Posts half a block apart share a rail, across spaces too, and an ordinary fence beside them joins on. */
+    private void rails() {
+        command("setblock 45 -60 3 oak_fence");
+        give("minecraft:oak_fence", 16);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        for (int x = 43; x <= 44; x++) {
+            stand(x + 0.5, -60, 1.2, 0, 30);
+            for (double[] at : new double[][] {{0.25, 3.75}, {0.75, 3.75}, {0.25, 3.25}, {0.75, 3.25}}) {
+                click(x + at[0], -60, at[1]);
+            }
+        }
+        // A single post beside an ordinary fence, on the far side of it.
+        command("setblock 47 -60 3 oak_fence");
+        stand(46.5, -60, 1.2, 0, 30);
+        click(46.75, -60, 3.75);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("eight posts in two spaces", piecesAt(new BlockPos(43, -60, 3)).size() == 4 && piecesAt(new BlockPos(44, -60, 3)).size() == 4, "");
+        String fence = game.getServer().computeOnServer(server -> server.overworld().getBlockState(new BlockPos(45, -60, 3)).toString());
+        check("the fence beside them holds out an arm to the posts", fence.contains("west=true"), fence);
+        String lone = game.getServer().computeOnServer(server -> server.overworld().getBlockState(new BlockPos(47, -60, 3)).toString());
+        check("and to a single post on its side", lone.contains("west=true"), lone);
+        stand(44.5, -58.5, 0.8, 0, 50);
+        picture("rails");
+        stand(46.5, -58.8, 1.6, 0, 60);
+        picture("rail-to-fence");
+
+        // End rods in the quarters, and a carpet under a bed, up close.
+        give("minecraft:end_rod", 8);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        stand(49.5, -60, 1.2, 0, 30);
+        for (double[] at : new double[][] {{0.25, 3.75}, {0.75, 3.75}, {0.25, 3.25}, {0.75, 3.25}}) {
+            click(49 + at[0], -60, at[1]);
+        }
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        give("minecraft:red_carpet", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(49.5, -60, 3.5);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        check("a carpet around four end rods", piecesAt(new BlockPos(49, -60, 3)).size() == 5, piecesAt(new BlockPos(49, -60, 3)));
+        stand(49.5, -59.6, 2.2, 0, 35);
+        picture("end-rods");
+        command("setblock 24 -60 3 red_bed[part=foot,facing=south]");
+        give("minecraft:red_carpet", 4);
+        stand(24.5, -60, 1.2, 0, 30);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(24.5, -59.44, 3.5);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        stand(23.9, -60.9, 2.4, -20, 20);
+        picture("bed-feet");
     }
 
     /** A plant only goes where it grows. */

@@ -22,8 +22,9 @@ Without a key held or switched on, clicks place blocks as they always have.
 ## What it does
 
 - **Shared spaces.** Small decorative blocks take a quarter, half or whole of a space. Each piece is mined on its own
-  and gives back what was placed. A piece that loses what it stands on drops. Fences in the quarters of a space are
-  posts, four at most. Plants only stand on the ground they grow on. Blocks that do something, such as levers and
+  and gives back what was placed. A piece that loses what it stands on drops. Fences and panes in the quarters of a space are
+  posts, four at most. Posts half a block apart share a rail, also from one space to the next, and an ordinary fence
+  beside them joins the posts on its side. Plants only stand on the ground they grow on. Blocks that do something, such as levers and
   chests, can't share yet.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
@@ -54,7 +55,8 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 
 - Pistons don't move shared spaces.
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
-- A fence placed beside a space of corner posts afterwards reaches towards them until something next to it changes.
+- A fence placed beside a space of corner posts afterwards may hold its arm the wrong way until something next to it changes.
+- The rails between corner posts are drawn only: they have no outline and don't block anything. Walls in quarters stand against each other without a rail.
 - With ScalableLux or Starlight on the client only, and not on the server, a lantern that shares with a larger block may give no light.
 - The always-on ghost has no outline for paintings hung the ordinary way.
 - Not built: real snow in shared spaces, fences passing through slabs, Iris support.

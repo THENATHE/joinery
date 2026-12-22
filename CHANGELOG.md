@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1+26.4
+
+- Fence and pane posts in the quarters of a space join each other with rails, also across spaces, and join an ordinary fence beside them.
+- Fixed: a carpet flickered where a bed's feet or an end rod stood in it.
+
 ## 0.3.0+26.4
 
 - The ghost has a setting for each kind of thing in the hand: only with shared placing, or always, also for whole blocks.

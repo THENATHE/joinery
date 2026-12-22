@@ -54,7 +54,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
         Piece host = cell.host(state);
         // The renderer shifts flowers and grass at random; pieces take that back to stand exactly in their slots.
         Vec3 shift = state.getOffset(pos);
-        if (host.isMoved() || !shift.equals(Vec3.ZERO)) {
+        if (runsThroughAnotherPiece(host, cell.pieces(state))) {
+            emitDrawnIn(wrapped, host, shift, emitter, level, pos, random);
+        } else if (host.isMoved() || !shift.equals(Vec3.ZERO)) {
             emit(wrapped, host, shift, emitter, level, pos, random);
         } else {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
@@ -62,22 +64,23 @@ final class SharedCellModel extends WrapperBlockStateModel {
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
             random.setSeed(part.state().getSeed(pos));
-            if (liesUnderBuildingPiece(part, cell.pieces(state))) {
+            if (runsThroughAnotherPiece(part, cell.pieces(state))) {
                 emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
             } else {
                 emit(models.get(part.state()), part, shift, emitter, level, pos, random);
             }
         }
+        PostArms.emit(cell, state, emitter, level, pos, random);
     }
 
-    /** True for a carpet that runs under stairs or a corner piece standing in the same space. */
-    private static boolean liesUnderBuildingPiece(Piece piece, List<Piece> pieces) {
+    /** True for a carpet that runs under or through another piece of its space: stairs, a bed's feet, an end rod. */
+    private static boolean runsThroughAnotherPiece(Piece piece, List<Piece> pieces) {
         VoxelShape shape = piece.outline();
         if (!SharePlan.isFlat(shape)) {
             return false;
         }
         for (Piece other : pieces) {
-            if (other != piece && Sharing.isStructural(other.state()) && Shapes.joinIsNotEmpty(shape, other.outline(), BooleanOp.AND)) {
+            if (other != piece && Shapes.joinIsNotEmpty(shape, other.outline(), BooleanOp.AND)) {
                 return true;
             }
         }
@@ -85,7 +88,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
     }
 
     /**
-     * Draws a carpet a hair smaller. Where it runs under a building piece its sides would lie exactly in that piece's
+     * Draws a carpet a hair smaller. Where it runs through another piece its faces would lie exactly in that piece's
      * faces and flicker; drawn in a little, that part is hidden inside the piece and the rest looks the same.
      */
     private static void emitDrawnIn(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,
