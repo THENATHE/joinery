@@ -47,7 +47,8 @@ Without a key held or switched on, clicks place blocks as they always have.
   small dust beside it. Full-size dust and small dust never power each other through a solid block, as dust never
   does. Small repeaters take their delay from clicking and can be locked from the side, and lock a full-size repeater
   beside them; small comparators compare, subtract and read a container or an item frame behind them. A repeater or
-  comparator that is waiting when the world is closed goes on from there. Water washes small redstone away. One setting switches between small and full size.
+  comparator that is waiting when the world is closed goes on from there. Water washes small redstone
+  away. One setting switches between small and full size.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
