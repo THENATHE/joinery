@@ -69,6 +69,6 @@ final class ClientCells {
     private static void refresh(ClientLevel level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         level.getChunkSource().getLightEngine().checkBlock(pos);
-        level.sendBlockUpdated(pos, state, state, Block.UPDATE_IMMEDIATE);
+        level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
     }
 }

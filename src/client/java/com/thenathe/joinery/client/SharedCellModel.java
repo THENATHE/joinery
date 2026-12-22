@@ -5,12 +5,8 @@ import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.Posts;
-import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.BooleanOp;
 import java.util.List;
 import com.thenathe.joinery.cells.Sharing;
-import com.thenathe.joinery.cells.SharePlan;
 import com.thenathe.joinery.cells.Spot;
 import com.thenathe.joinery.cells.PieceDrawing;
 import java.util.function.Predicate;
@@ -65,7 +61,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
             // A wall that runs straight on is all rail.
         } else if (Mini.is(host)) {
             emitSmall(host, shift, emitter, level, pos, random);
-        } else if (runsThroughAnotherPiece(host, cell.pieces(state))) {
+        } else if (cell.runsThroughAnotherPiece(state, host)) {
             emitDrawnIn(wrapped, host, shift, emitter, level, pos, random);
         } else if (host.isMoved() || !shift.equals(Vec3.ZERO)) {
             emit(wrapped, host, shift, emitter, level, pos, random);
@@ -83,7 +79,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
             random.setSeed(part.state().getSeed(pos));
             if (Mini.is(part)) {
                 emitSmall(part, shift, emitter, level, pos, random);
-            } else if (runsThroughAnotherPiece(part, cell.pieces(state))) {
+            } else if (cell.runsThroughAnotherPiece(state, part)) {
                 emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
             } else {
                 emit(models.get(part.state()), part, shift, emitter, level, pos, random);
@@ -114,20 +110,6 @@ final class SharedCellModel extends WrapperBlockStateModel {
                         (float) (side.getStepZ() - shift.z), 1, rise / 16f, emitter, level, pos, random);
             }
         }
-    }
-
-    /** True for a carpet that runs under or through another piece of its space: stairs, a bed's feet, an end rod. */
-    private static boolean runsThroughAnotherPiece(Piece piece, List<Piece> pieces) {
-        VoxelShape shape = piece.outline();
-        if (!SharePlan.isFlat(shape)) {
-            return false;
-        }
-        for (Piece other : pieces) {
-            if (other != piece && Shapes.joinIsNotEmpty(shape, other.outline(), BooleanOp.AND)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

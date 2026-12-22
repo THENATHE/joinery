@@ -1,7 +1,9 @@
 package com.thenathe.joinery.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.Piece;
@@ -28,8 +30,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(MultiPlayerGameMode.class)
 abstract class MultiPlayerGameModeMixin {
-    @Shadow private boolean isDestroying;
-
     @Shadow private int destroyDelay;
 
     @Shadow
@@ -37,6 +37,9 @@ abstract class MultiPlayerGameModeMixin {
 
     @Shadow
     public abstract void stopDestroyBlock();
+
+    @Shadow
+    public abstract boolean startDestroyBlock(BlockPos pos, Direction direction);
 
     @Inject(method = "useItemOn", at = @At("HEAD"), cancellable = true)
     private void joinery$placeShared(LocalPlayer player, InteractionHand hand, BlockHitResult hit, CallbackInfoReturnable<InteractionResult> callback) {
@@ -48,24 +51,41 @@ abstract class MultiPlayerGameModeMixin {
 
     @Inject(method = "startDestroyBlock", at = @At("HEAD"))
     private void joinery$aimAtPiece(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> callback) {
-        PieceMining.focus(pos);
+        PieceMining.start(pos);
     }
 
-    @Inject(method = "continueDestroyBlock", at = @At("HEAD"))
+    /** Looking from one piece to another in the same space starts over, as it does between two blocks. */
+    @Inject(method = "continueDestroyBlock", at = @At("HEAD"), cancellable = true)
     private void joinery$aimAtAnotherPiece(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> callback) {
-        // Looking from one piece to another in the same space starts over, as it does between two blocks.
         if (destroyDelay == 0 && PieceMining.isAnotherPiece(pos)) {
-            if (isDestroying) {
-                stopDestroyBlock();
-            }
-            PieceMining.focus(pos);
+            ensureHasSentCarriedItem();
+            stopDestroyBlock();
+            callback.setReturnValue(startDestroyBlock(pos, direction));
         }
     }
 
+    @ModifyExpressionValue(method = {"startDestroyBlock", "continueDestroyBlock"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientLevel;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"))
+    private BlockState joinery$minePiece(BlockState host, @Local(argsOnly = true) BlockPos pos) {
+        return PieceMining.mined(pos, host);
+    }
+
+    @ModifyExpressionValue(method = "destroyBlock", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/world/level/Level;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"))
+    private BlockState joinery$breakPiece(BlockState host, @Local(argsOnly = true) BlockPos pos) {
+        return PieceMining.mined(pos, host);
+    }
+
+    @WrapOperation(method = "destroyBlock", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
+    private boolean joinery$removePiece(Level level, BlockPos pos, BlockState left, int flags, Operation<Boolean> original) {
+        return PieceMining.remove(pos) || original.call(level, pos, left, flags);
+    }
+
     @Inject(method = "destroyBlock", at = @At("RETURN"))
-    private void joinery$settleMinedSpace(BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
+    private void joinery$finishPiece(BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
         if (callback.getReturnValue()) {
-            PieceMining.hostMined(pos);
+            PieceMining.finish(pos);
         }
     }
 
@@ -76,10 +96,10 @@ abstract class MultiPlayerGameModeMixin {
         if (!Cells.missesHost(level, hit.getBlockPos(), hit.getLocation())) {
             return original.call(state, stack, level, player, hand, hit);
         }
-        // The server switches a lever or button that was clicked, and sets a small repeater or comparator; anything
-        // else in the space ignores the click.
+        // The server uses a lever, button, pot or candle that was clicked, and sets a small repeater or comparator;
+        // anything else in the space ignores the click.
         Piece piece = Cells.pieceAt(level, hit.getBlockPos(), hit.getLocation());
-        boolean switched = Sharing.worksAsPiece(piece.state()) || Mini.isDiode(piece);
+        boolean switched = Sharing.reactsTo(piece.state(), stack, player) || Mini.isDiode(piece);
         return switched ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 }
