@@ -5,10 +5,13 @@ import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -74,7 +77,8 @@ public final class PortBlock extends Block {
 
     @Override
     protected int getSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
-        return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), !LINES_SILENT.get());
+        boolean lines = !LINES_SILENT.get();
+        return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), lines, lines && !dustIsAsking());
     }
 
     /**
@@ -85,6 +89,12 @@ public final class PortBlock extends Block {
     protected int getDirectSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
         boolean lines = !LINES_SILENT.get() && !dustIsAsking();
         return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), lines);
+    }
+
+    /** Dust beside the space lies on the floor, so it turns to what lies on the floor in here and not to lines on walls. */
+    @Override
+    protected boolean shouldRedstoneWireConnectTo(BlockState state, BlockGetter level, BlockPos pos, @Nullable Direction direction) {
+        return direction != null && MiniLinks.takesDust(MiniLinks.View.of(level), pos, direction);
     }
 
     /** The game's own dust stops giving signals while it asks what powers it; that is how it is known to be asking. */
@@ -108,6 +118,10 @@ public final class PortBlock extends Block {
         DUST_ASKS.set(asking);
     }
 
+    static boolean areLinesSilent() {
+        return LINES_SILENT.get();
+    }
+
     /** Asks something as if no small line gave any power. */
     static int withoutLines(IntSupplier question) {
         boolean before = LINES_SILENT.get();
@@ -117,6 +131,15 @@ public final class PortBlock extends Block {
         } finally {
             LINES_SILENT.set(before);
         }
+    }
+
+    @Override
+    protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos, Direction side,
+            BlockPos besidePos, BlockState beside, RandomSource random) {
+        if (level instanceof ServerLevel serverLevel) {
+            MiniObservers.blockChanged(serverLevel, pos, side);
+        }
+        return state;
     }
 
     @Override

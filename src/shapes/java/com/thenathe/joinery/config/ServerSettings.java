@@ -21,6 +21,7 @@ public final class ServerSettings {
     private static volatile ServerSettings current;
     /** What the server this client is on has sent; null outside a world. */
     private static volatile ServerSettings received;
+    private static Runnable whenFlowChanges = () -> {};
 
     public boolean sharedSpaces = true;
     public int piecesPerSpace = MOST_PIECES;
@@ -32,6 +33,13 @@ public final class ServerSettings {
     public boolean redstonePieces = true;
     /** The redstone probe. Off, its recipe gives nothing and the item does nothing. */
     public boolean redstoneProbe = true;
+    /** Dust of either size and quarter-size repeaters and comparators on walls and ceilings. Needs the rule above as well. */
+    public boolean wallRedstone = true;
+    /**
+     * Lines join over the edge of a whole block and are drawn running over it, and small observers can be placed. Off by default, because lines that lie
+     * near each other in a world that is already built would be joined by it.
+     */
+    public boolean flowingRedstone = false;
 
     public static ServerSettings get() {
         if (current == null) {
@@ -55,8 +63,17 @@ public final class ServerSettings {
     }
 
     public static void replace(ServerSettings settings) {
+        boolean flowChanges = get().flowingRedstone != settings.flowingRedstone;
         current = settings;
         save(settings);
+        if (flowChanges) {
+            whenFlowChanges.run();
+        }
+    }
+
+    /** Lines that are already built are joined another way once that rule is changed. */
+    public static void whenFlowChanges(Runnable action) {
+        whenFlowChanges = action;
     }
 
     public String toJson() {

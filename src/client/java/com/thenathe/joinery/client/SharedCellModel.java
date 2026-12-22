@@ -1,11 +1,13 @@
 package com.thenathe.joinery.client;
 
 import com.thenathe.joinery.cells.Cell;
+import com.thenathe.joinery.cells.Faces;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.Posts;
 import java.util.List;
+import java.util.Map;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.cells.Spot;
 import com.thenathe.joinery.cells.PieceDrawing;
@@ -49,7 +51,13 @@ final class SharedCellModel extends WrapperBlockStateModel {
             Predicate<Direction> cullTest) {
         Cell cell = cellAt(level, pos, state);
         if (cell == null) {
-            super.emitQuads(emitter, level, pos, state, random, cullTest);
+            Piece dust = new Piece(state, 0, 0, 0);
+            Map<Direction, Integer> climbs = runsOverSteps(level, pos, state) ? DustSteps.climbs(dust, level, pos) : Map.of();
+            if (climbs.isEmpty()) {
+                super.emitQuads(emitter, level, pos, state, random, cullTest);
+            } else {
+                emitDust(dust, Vec3.ZERO, emitter, level, pos, random);
+            }
             return;
         }
         Piece host = cell.host(state);
@@ -61,15 +69,14 @@ final class SharedCellModel extends WrapperBlockStateModel {
             // A wall that runs straight on is all rail.
         } else if (Mini.is(host)) {
             emitSmall(host, shift, emitter, level, pos, random);
+        } else if (state.getBlock() instanceof RedstoneWireBlock) {
+            emitDust(host, shift, emitter, level, pos, random);
         } else if (cell.runsThroughAnotherPiece(state, host)) {
             emitDrawnIn(wrapped, host, shift, emitter, level, pos, random);
         } else if (host.isMoved() || !shift.equals(Vec3.ZERO)) {
             emit(wrapped, host, shift, emitter, level, pos, random);
         } else {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
-        }
-        if (host.state().getBlock() instanceof RedstoneWireBlock && !Mini.is(host)) {
-            emitStepsDown(host, shift, emitter, level, pos, random);
         }
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
@@ -79,6 +86,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
             random.setSeed(part.state().getSeed(pos));
             if (Mini.is(part)) {
                 emitSmall(part, shift, emitter, level, pos, random);
+                emitRunOnAbove(part, shift, emitter, level, pos, random);
             } else if (cell.runsThroughAnotherPiece(state, part)) {
                 emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
             } else {
@@ -88,28 +96,20 @@ final class SharedCellModel extends WrapperBlockStateModel {
         PostArms.emit(cell, state, emitter, level, pos, random);
     }
 
-    /**
-     * Full-size dust lying on a slab is joined to dust beside its space that lies lower. The game draws both flat;
-     * the strip down the step between them is added here, by the higher of the two.
-     */
-    private static void emitStepsDown(Piece dust, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            if (!dust.state().getValue(RedstoneWireBlock.PROPERTY_BY_DIRECTION.get(side)).isConnected()) {
-                continue;
-            }
-            BlockPos beside = pos.relative(side);
-            BlockState lower = level.getBlockState(beside);
-            if (!(lower.getBlock() instanceof RedstoneWireBlock)) {
-                continue;
-            }
-            Cell cell = ClientCells.get(beside);
-            Piece lying = cell == null ? new Piece(lower, 0, 0, 0) : cell.host(lower);
-            int rise = dust.dy() - lying.dy();
-            if (rise > 0 && !Mini.is(lying)) {
-                Risers.emit(lower, side.getOpposite(), (float) (side.getStepX() - shift.x), (float) (lying.dy() / 16.0 - shift.y),
-                        (float) (side.getStepZ() - shift.z), 1, rise / 16f, emitter, level, pos, random);
-            }
-        }
+    /** The game's own dust in a shared space, with the strips up and down the steps around it. */
+    private void emitDust(Piece dust, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        Map<Direction, Integer> climbs = DustSteps.climbs(dust, level, pos);
+        BlockState look = DustSteps.withoutStrips(dust.state(), climbs);
+        BlockStateModel model = look == dust.state() ? wrapped : Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(look);
+        emit(model, dust.withState(look), shift, emitter, level, pos, random);
+        DustSteps.emitUp(dust, climbs, shift, emitter, level, pos, random);
+        DustSteps.emitDown(dust, shift, emitter, level, pos, random);
+    }
+
+    /** Whether dust that lies in a space of its own may run up a step the game draws nothing on. */
+    private static boolean runsOverSteps(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        return state.getBlock() instanceof RedstoneWireBlock && !PieceDrawing.isActive() && ClientCells.view(level).flows()
+                && level.getBlockState(pos) == state;
     }
 
     /**
@@ -129,23 +129,43 @@ final class SharedCellModel extends WrapperBlockStateModel {
     }
 
     /**
-     * Draws quarter-size redstone: the game's own model at half size, standing on the middle of its floor. A line is
-     * drawn with arms towards what it joins, which no block state of the piece itself records.
+     * Draws redstone of Joinery's own: the game's model, at half size in a quarter, turned with the surface it lies on.
+     * A line is drawn with arms towards what it joins, which no block state of the piece itself records.
      */
-    private static void emitSmall(Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
-        BlockState look = piece.state();
+    private static void emitSmall(Piece lying, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        SurfaceLook.emitOn(lying.heldFrom(), emitter, () -> emitOnFloor(lying, shift, emitter, level, pos, random));
+    }
+
+    private static void emitOnFloor(Piece lying, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        Piece piece = Faces.toFloor(lying);
         MiniLinks.View view = ClientCells.view(level);
-        if (Mini.isWire(piece)) {
-            look = MiniLinks.drawn(view, pos, piece);
-        }
+        BlockState look = Mini.isWire(lying) ? MiniLinks.drawn(view, pos, lying) : piece.state();
         emit(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(look), piece.withState(look), shift, emitter, level,
                 pos, random);
-        if (Mini.isWire(piece)) {
-            BlockState dust = look;
+        if (Mini.isWire(lying)) {
+            Direction surface = lying.heldFrom();
+            float size = Mini.is(piece) ? 0.5f : 1;
             // Where the line joins something that stands higher, it runs up the step between them.
-            MiniLinks.climbs(view, Spot.of(pos, piece)).forEach((side, rise) -> Risers.emit(dust, side,
+            MiniLinks.climbs(view, Spot.of(pos, lying)).forEach((side, rise) -> Risers.emit(look, Faces.toFloor(surface, side),
                     (float) (piece.dx() / 16.0 - shift.x), (float) (piece.dy() / 16.0 - shift.y), (float) (piece.dz() / 16.0 - shift.z),
-                    0.5f, rise / 16f, emitter, level, pos, random));
+                    size, rise / 16f, emitter, level, pos, random));
+            if (view.flows() && size < 1) {
+                MiniLinks.meetsMiddle(view, Spot.of(pos, lying)).forEach(side -> Risers.emitToMiddle(look, Faces.toFloor(surface, side),
+                        piece, shift, emitter, level, pos, random));
+            }
+        }
+    }
+
+    /** A line up a wall that reaches something on a slab on top of that wall runs on up the side of the slab. */
+    private static void emitRunOnAbove(Piece line, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        int gap = Mini.isWire(line) ? MiniLinks.gapAbove(ClientCells.view(level), Spot.of(pos, line)) : 0;
+        if (gap > 0) {
+            Direction wall = line.heldFrom();
+            float size = Mini.isWhole(line) ? 1 : 0.5f;
+            // The strip is drawn on the side of a place that lies against the wall, on a level with the wall's top.
+            float reach = (1 - size) / 2;
+            Risers.emit(line.state(), wall, (float) (line.dx() / 16.0 + wall.getStepX() * reach - shift.x), (float) (1 - shift.y),
+                    (float) (line.dz() / 16.0 + wall.getStepZ() * reach - shift.z), size, gap / 16f, emitter, level, pos, random);
         }
     }
 
@@ -178,6 +198,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
 
     @Override
     public Object createGeometryKey(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random) {
-        return cellAt(level, pos, state) == null ? super.createGeometryKey(level, pos, state, random) : null;
+        boolean fixed = cellAt(level, pos, state) == null && !runsOverSteps(level, pos, state);
+        return fixed ? super.createGeometryKey(level, pos, state, random) : null;
     }
 }

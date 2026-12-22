@@ -61,13 +61,21 @@ public final class CellSignals {
 
     /**
      * What full-size dust gets from the pieces of its own space and of the spaces around it, also through a solid
-     * block. The game's wiring hears most of these itself. Mods that speed it up only ask blocks that give a signal
-     * and aren't dust, and so miss a lever beside a lantern, or a torch in the next piece of dust's space.
+     * block, and from Joinery's own lines over the edges of blocks. The game's wiring hears most of these itself. Mods
+     * that speed it up only ask blocks that give a signal and aren't dust, and so miss a lever beside a lantern, or a
+     * torch in the next piece of dust's space.
      */
     public static int intoDust(BlockGetter level, BlockPos dust) {
-        if (!(level instanceof CellLevel cells) || !cells.joinery$cells().mayHaveSignalsNear(dust) && !Pulses.anyIn(level)) {
+        if (!(level instanceof CellLevel cells)) {
             return 0;
         }
+        boolean lines = cells.joinery$cells().mayHaveLinesNear(dust) && !PortBlock.areLinesSilent();
+        int fromLines = lines ? MiniLinks.intoDust(MiniLinks.View.of(level), dust) : 0;
+        boolean switches = cells.joinery$cells().mayHaveSignalsNear(dust) || Pulses.anyIn(level);
+        return switches ? Math.max(fromLines, fromSwitches(level, dust)) : fromLines;
+    }
+
+    private static int fromSwitches(BlockGetter level, BlockPos dust) {
         int strongest = intoOwnSpace(level, dust);
         BlockPos.MutableBlockPos beyond = new BlockPos.MutableBlockPos();
         for (Direction towards : Direction.values()) {

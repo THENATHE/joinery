@@ -33,6 +33,11 @@ public final class WirePass<N> {
 
         /** The strength the line gets from anything that isn't a line of this kind. */
         int outside(N line);
+
+        /** The strength that is lost on the way into the line. */
+        default int cost(N line) {
+            return 1;
+        }
     }
 
     private final Net<N> net;
@@ -70,7 +75,7 @@ public final class WirePass<N> {
             open.addAll(neighboursOf(line));
         }
 
-        // Spread from the strongest down; a line passes on one less than it has.
+        // Spread from the strongest down; each line has less than the one it is fed by.
         List<List<N>> byStrength = new ArrayList<>();
         for (int strength = 0; strength <= most; strength++) {
             byStrength.add(new ArrayList<>());
@@ -87,9 +92,10 @@ public final class WirePass<N> {
                     changes.put(line, strength);
                 }
                 for (N neighbour : neighboursOf(line)) {
-                    if (settled.get(neighbour) < strength - 1) {
-                        settled.put(neighbour, strength - 1);
-                        byStrength.get(strength - 1).add(neighbour);
+                    int passedOn = strength - net.cost(neighbour);
+                    if (settled.get(neighbour) < passedOn) {
+                        settled.put(neighbour, passedOn);
+                        byStrength.get(passedOn).add(neighbour);
                     }
                 }
             }
@@ -101,7 +107,7 @@ public final class WirePass<N> {
     private boolean isSettled(N line, Map<N, Integer> outside) {
         int expected = outside.computeIfAbsent(line, net::outside);
         for (N neighbour : neighboursOf(line)) {
-            expected = Math.max(expected, net.strength(neighbour) - 1);
+            expected = Math.max(expected, net.strength(neighbour) - net.cost(line));
         }
         return expected == net.strength(line);
     }

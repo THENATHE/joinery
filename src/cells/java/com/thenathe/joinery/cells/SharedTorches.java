@@ -13,7 +13,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
-import net.minecraft.world.level.block.RedstoneWallTorchBlock;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -70,7 +69,7 @@ final class SharedTorches {
         for (Piece piece : cell.parts()) {
             Block block = piece.state().getBlock();
             if (Sharing.isTorch(piece.state()) && !isBurnedOut(level, Spot.of(pos, piece))
-                    && piece.state().getValue(RedstoneTorchBlock.LIT) == isHeldPowered(level, pos, piece.state())
+                    && piece.state().getValue(RedstoneTorchBlock.LIT) == isHeldPowered(level, pos, piece)
                     && !level.getBlockTicks().willTickThisTick(pos, block)) {
                 level.scheduleTick(pos, block, DELAY);
             }
@@ -113,7 +112,7 @@ final class SharedTorches {
                 continue;
             }
             boolean lit = torch.state().getValue(RedstoneTorchBlock.LIT);
-            boolean powered = isHeldPowered(level, pos, torch.state());
+            boolean powered = isHeldPowered(level, pos, torch);
             Spot spot = Spot.of(pos, torch);
             if (lit && powered) {
                 if (switchesTooOften(level, spot)) {
@@ -133,9 +132,12 @@ final class SharedTorches {
     }
 
     /** Whether the block a torch stands on or hangs from has power that isn't the torch's own doing. */
-    private static boolean isHeldPowered(ServerLevel level, BlockPos pos, BlockState torch) {
-        Direction towards = torch.getBlock() instanceof RedstoneWallTorchBlock
-                ? torch.getValue(RedstoneWallTorchBlock.FACING).getOpposite() : Direction.DOWN;
+    private static boolean isHeldPowered(ServerLevel level, BlockPos pos, Piece torch) {
+        Direction towards = torch.heldFrom();
+        if (towards != Direction.DOWN && !torch.isHeldByNeighbour()) {
+            // It hangs on a building piece of its own space, which carries no power.
+            return false;
+        }
         BlockPos holder = pos.relative(towards);
         BlockState state = level.getBlockState(holder);
         if (state.getSignal(level, holder, towards) > 0) {

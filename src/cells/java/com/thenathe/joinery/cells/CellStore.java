@@ -1,6 +1,7 @@
 package com.thenathe.joinery.cells;
 
 import it.unimi.dsi.fastutil.HashCommon;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +25,8 @@ public final class CellStore {
     private final Set<Long> aging = ConcurrentHashMap.newKeySet();
     private final ChunkIndex copper = new ChunkIndex();
     private final ChunkIndex signals = new ChunkIndex();
+    private final ChunkIndex lines = new ChunkIndex();
+    private final ChunkIndex observers = new ChunkIndex();
     private final Set<Long> torches = ConcurrentHashMap.newKeySet();
     /** Where this mod itself is changing a host block, so the change isn't taken for someone else's. */
     long changing = NOWHERE;
@@ -49,6 +52,8 @@ public final class CellStore {
             aging.remove(pos);
             copper.set(pos, false);
             signals.set(pos, false);
+            lines.set(pos, false);
+            observers.set(pos, false);
             torches.remove(pos);
             return;
         }
@@ -56,6 +61,8 @@ public final class CellStore {
         byChunk.set(pos, true);
         copper.set(pos, cell.parts().stream().anyMatch(CopperParts::isCopper));
         signals.set(pos, cell.parts().stream().anyMatch(part -> part.state().isSignalSource() && !Mini.is(part)));
+        lines.set(pos, cell.parts().stream().anyMatch(Mini::isWire));
+        observers.set(pos, cell.parts().stream().anyMatch(Mini::isObserver));
         note(aging, pos, cell.parts().stream().anyMatch(CopperParts::ages));
         note(torches, pos, cell.parts().stream().anyMatch(part -> Sharing.isTorch(part.state())));
         int bit = bit(pos);
@@ -88,6 +95,22 @@ public final class CellStore {
     /** True when a lever, button or torch that isn't the block in the world may power dust at this place. */
     boolean mayHaveSignalsNear(BlockPos pos) {
         return signals.mayHaveNear(pos, CellSignals.REACH);
+    }
+
+    /** True when a line of Joinery's own may be joined to the game's dust at this place over the edge of a block. */
+    public boolean mayHaveLinesNear(BlockPos pos) {
+        return lines.mayHaveNear(pos, 1);
+    }
+
+    /** True when a small observer may see a change at this place, or give its pulse to it. */
+    boolean mayHaveObserversNear(BlockPos pos) {
+        return observers.mayHaveNear(pos, 1);
+    }
+
+    /** The spaces that have a line of Joinery's own in them. */
+    List<BlockPos> withLines() {
+        return cells.entrySet().stream().filter(entry -> entry.getValue().parts().stream().anyMatch(Mini::isWire))
+                .map(entry -> BlockPos.of(entry.getKey())).toList();
     }
 
     public void forEachIn(ChunkPos chunk, BiConsumer<BlockPos, Cell> action) {

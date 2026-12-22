@@ -25,10 +25,8 @@ import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
-import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
-import net.minecraft.world.level.block.RedstoneWallTorchBlock;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
@@ -36,11 +34,8 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.TripWireBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.VineBlock;
-import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.WeatheringCopper;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.AttachFace;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -104,15 +99,6 @@ public final class Sharing {
         return state.getBlock() instanceof RedstoneTorchBlock;
     }
 
-    /**
-     * True for a piece that is held by the block beside or above its space, whatever it stands over: a lever or
-     * button on a wall or ceiling, a torch on a wall.
-     */
-    public static boolean hangsOnNeighbour(BlockState state) {
-        return state.getValueOrElse(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR) != AttachFace.FLOOR
-                || state.getBlock() instanceof WallTorchBlock || state.getBlock() instanceof RedstoneWallTorchBlock;
-    }
-
     /** Anything that gives or carries a redstone signal. One world rule keeps all of it out of shared spaces. */
     public static boolean isRedstone(BlockState state) {
         return state.isSignalSource() || state.getBlock() instanceof DiodeBlock || state.getBlock() instanceof RedstoneWireBlock
@@ -162,7 +148,6 @@ public final class Sharing {
                 || block instanceof BaseRailBlock
                 || block instanceof BasePressurePlateBlock
                 || block instanceof FaceAttachedHorizontalDirectionalBlock
-                || block instanceof LadderBlock
                 || block instanceof VineBlock
                 || block instanceof DoublePlantBlock;
     }
