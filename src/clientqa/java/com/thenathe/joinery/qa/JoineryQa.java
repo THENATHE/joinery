@@ -91,6 +91,7 @@ public final class JoineryQa implements FabricClientGameTest {
                 game = save.open();
                 game.getConnection().waitForChunksRender();
                 checkReloaded();
+                new WallChecks(this).reloaded();
                 game.close();
             }
         } catch (Throwable problem) {
@@ -462,7 +463,6 @@ public final class JoineryQa implements FabricClientGameTest {
                 game.getServer().computeOnServer(server -> hanging(server.overworld()))),
                 context.computeOnClient(client -> hanging(client.level)));
         picture("mounts-reloaded");
-        new WallChecks(this).reloaded();
     }
 
     /** Builds with what 0.6.0 knows, for that version's jar, and lists the shared spaces the world is left with. */
@@ -521,7 +521,8 @@ public final class JoineryQa implements FabricClientGameTest {
                 for (int z = -4; z <= 4; z++) {
                     level.getChunk(x, z);
                     CellLevel.of(level).forEachIn(new net.minecraft.world.level.ChunkPos(x, z), (pos, cell) ->
-                            lines.add(pos.toShortString() + " " + cell.pieces(level.getBlockState(pos))));
+                            // Versions before 0.8.0 don't know what a piece lies on.
+                            lines.add((pos.toShortString() + " " + cell.pieces(level.getBlockState(pos))).replace(", on=null", "")));
                 }
             }
             // The repeater left waiting has gone on by the time the world is looked at again.
@@ -2119,7 +2120,7 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(3);
         check("two buttons in one space", piecesAt(space(316)).size() == 2, piecesAt(space(316)));
         click(316.75, -59.9, 3.75);
-        context.waitTicks(4);
+        context.waitTicks(1);
         click(316.25, -59.9, 3.25);
         check("both are pressed", pressedAt(316) == 2, piecesAt(space(316)));
         int first = 0;

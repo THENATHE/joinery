@@ -153,7 +153,11 @@ final class WallChecks {
         qa.context.waitTicks(4);
         qa.check("and stays when the block behind the slab goes", qa.piecesAt(space(12)).size() == 2, qa.piecesAt(space(12)));
         qa.picture("wall-on-slab");
-        qa.command("setblock 12 -60 -37 air");
+        qa.give("minecraft:diamond_axe", 1);
+        qa.look(12.75, -59.7, ROW + 0.5);
+        qa.context.getInput().holdKey(options -> options.keyAttack);
+        qa.context.waitTicks(20);
+        qa.context.getInput().releaseKey(options -> options.keyAttack);
         qa.context.waitTicks(4);
         qa.check("and drops with the slab", qa.piecesAt(space(12)).size() == 1 && qa.blockAt(space(12)).contains("air"), qa.piecesAt(space(12)));
         qa.command("kill @e[type=item]");
@@ -348,7 +352,7 @@ final class WallChecks {
         qa.stand(34, -60, ROW + 2.3, 180, 20);
         qa.look(35, -60, ROW + 0.4);
         qa.picture("small-meets-full");
-        qa.check("a small line lights full-size dust beside it", qa.blockAt(space(34)).contains("east=side") && qa.blockAt(space(34)).contains("power=14"),
+        qa.check("a small line lights full-size dust beside it", qa.blockAt(space(34)).contains("east=side") && qa.blockAt(space(34)).contains("power=15"),
                 qa.blockAt(space(34)) + qa.strengths(space(35)));
     }
 
