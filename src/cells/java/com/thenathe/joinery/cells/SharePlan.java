@@ -75,7 +75,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         BlockState held = item.getBlock().defaultBlockState();
         // Dust, repeaters and comparators go into a quarter at half size when the player asks for that.
         boolean mini = smallRedstone && Mini.canBeMini(held);
-        if (!mini && !Sharing.canShare(held) && !Sharing.mustBeHost(held)
+        if (!mini && !Sharing.canShare(held) && !Sharing.mustBeHost(held) && !Sharing.isTorch(held)
                 || Sharing.isRedstone(held) && !ServerSettings.in(level).redstonePieces) {
             return null;
         }
@@ -105,12 +105,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         if (redstoneHere && !ServerSettings.in(level).redstonePieces) {
             return null;
         }
-        // Dust has to be the block in the world, and so does whatever can't share: one space can't hold both.
-        if (!empty && !mini && Sharing.mustBeHost(held) && !Sharing.canShare(existing)) {
-            return null;
-        }
-        // Small redstone doesn't go in with full-size dust or with a block that only takes a carpet.
-        if (!empty && mini && !port && !Sharing.canShare(existing)) {
+        if (!empty && (mini || Sharing.mustBeHost(held) || Sharing.isTorch(held)) && !takesRedstone(existing, held, mini)) {
             return null;
         }
         Vec3 hitInCell = hit.getLocation().subtract(target.getX(), target.getY(), target.getZ());
@@ -143,8 +138,21 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
             return null;
         }
         // A block that does something stays the block in the world, and only takes a carpet.
-        boolean coverOnly = host != null && !port && !Sharing.canShare(host.state()) && !Sharing.mustBeHost(host.state());
+        boolean coverOnly = host != null && !port && !Sharing.canShare(host.state()) && !Sharing.mustBeHost(host.state())
+                && !Sharing.isTorch(host.state());
         return coverOnly && !isFlat(plan.piece.outline()) ? null : plan;
+    }
+
+    /**
+     * Whether dust, small redstone or a torch goes in with the block the world holds in a space. Full-size dust, small
+     * redstone and a block that only takes a carpet all need to be that block, so a space has one of them at most. A
+     * torch goes with either kind of dust.
+     */
+    private static boolean takesRedstone(BlockState existing, BlockState held, boolean mini) {
+        if (Sharing.canShare(existing) || Sharing.isTorch(existing)) {
+            return true;
+        }
+        return Mini.isPort(existing) ? mini || Sharing.isTorch(held) : Sharing.mustBeHost(existing) && Sharing.isTorch(held);
     }
 
     /** The space the click points into: the block that was hit if its shape leaves room there, or the one in front. */
@@ -226,7 +234,8 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         }
         boolean inSlot = dx != 0 || dz != 0;
         // A lone small block stands in the middle of its space, across all four quarters. It steps aside for another.
-        boolean hostInTheWay = inSlot && host != null && !host.isMoved() && Sharing.canShare(host.state())
+        boolean hostInTheWay = inSlot && host != null && !host.isMoved()
+                && (Sharing.canShare(host.state()) || Sharing.isTorch(host.state()))
                 && !Sharing.isStructural(host.state()) && isSlotSized(host.outline());
         if (!hostInTheWay) {
             return fits(piece, host, parts) ? new SharePlan(pos, piece, host) : null;

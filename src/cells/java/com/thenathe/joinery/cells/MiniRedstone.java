@@ -119,6 +119,7 @@ public final class MiniRedstone {
             loaded.forEach(pos -> {
                 CellChanges.lightPort(level, pos);
                 touched(level, pos);
+                SharedTorches.look(level, pos);
             });
         }
         if (!state.lowered.isEmpty()) {
@@ -291,6 +292,9 @@ public final class MiniRedstone {
         toTell.removeAll(bySpace.keySet());
         toTell.removeIf(pos -> !level.isLoaded(pos));
         toTell.forEach(pos -> level.neighborChanged(pos, Mini.port(), null));
+
+        // A torch in one of them may be attached to a block that another line of the network powers.
+        bySpace.keySet().forEach(pos -> SharedTorches.look(level, pos));
 
         for (Spot line : changes.keySet()) {
             for (Direction side : Direction.Plane.HORIZONTAL) {

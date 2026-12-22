@@ -15,4 +15,10 @@ public interface CellLevel {
     static Cell find(BlockGetter level, BlockPos pos) {
         return level instanceof CellLevel cells ? cells.joinery$cells().get(pos) : null;
     }
+
+    /** How bright the brightest piece at a position is, given how bright the block in the world is. */
+    static int lightAt(BlockGetter level, long pos, int hostLight) {
+        Cell cell = level instanceof CellLevel cells ? cells.joinery$cells().get(pos) : null;
+        return cell == null ? hostLight : Math.max(hostLight, cell.partsLight());
+    }
 }

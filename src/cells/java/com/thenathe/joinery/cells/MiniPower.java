@@ -16,7 +16,7 @@ import net.minecraft.world.phys.AABB;
 
 /**
  * The power that reaches a quarter-size piece from everything that isn't a small line: the blocks around its space,
- * the levers and buttons in it, and small repeaters and comparators facing it.
+ * the levers, buttons and torches in it, and small repeaters and comparators facing it.
  */
 final class MiniPower {
     private MiniPower() {}
@@ -56,7 +56,8 @@ final class MiniPower {
         }
         BlockState state = level.getBlockState(pos);
         if (state.getBlock() instanceof RedstoneWireBlock) {
-            return 0;
+            // A lever or torch may share the dust's space.
+            return CellSignals.ofParts(level, pos, towards, false);
         }
         if (Mini.isPort(state)) {
             // Its small pieces are neighbours in the network; only its levers and buttons count as outside.
@@ -121,7 +122,7 @@ final class MiniPower {
     /** What a piece of full-size dust gets from everything but other dust. */
     private static int ownPower(ServerLevel level, BlockPos pos) {
         RedstoneWireBlock wire = (RedstoneWireBlock) level.getBlockState(pos).getBlock();
-        return Math.max(wire.getBlockSignal(level, pos), CellSignals.intoOwnSpace(level, pos));
+        return Math.max(wire.getBlockSignal(level, pos), CellSignals.intoDust(level, pos));
     }
 
     /** The lit full-size dust a piece of dust takes power from, the way the game joins it: beside it, and a block up or down. */
@@ -158,9 +159,8 @@ final class MiniPower {
             }
             BlockState state = level.getBlockState(pos);
             if (state.getBlock() instanceof RedstoneWireBlock) {
-                continue;
-            }
-            if (Mini.isPort(state)) {
+                power = Math.max(power, CellSignals.ofParts(level, pos, side, true));
+            } else if (Mini.isPort(state)) {
                 power = Math.max(power, MiniLinks.emitted(view, pos, side.getOpposite(), false));
                 power = Math.max(power, CellSignals.ofParts(level, pos, side, true));
             } else {
@@ -170,8 +170,14 @@ final class MiniPower {
         return power;
     }
 
-    /** Fifteen when a lever or button of the same space is on and stands in the line's quarter or one beside it. */
+    /**
+     * Fifteen when a lever or button of the same space is on and stands in the line's quarter or one beside it, or
+     * when a redstone torch anywhere in the space is lit.
+     */
     private static int fromSwitches(ServerLevel level, Spot spot) {
+        if (SharedTorches.powers(level, spot.pos())) {
+            return 15;
+        }
         Cell cell = CellLevel.of(level).get(spot.pos());
         for (Piece piece : cell.pieces(level.getBlockState(spot.pos()))) {
             boolean on = Sharing.worksAsPiece(piece.state()) && piece.state().getValue(BlockStateProperties.POWERED);
@@ -183,8 +189,11 @@ final class MiniPower {
         return 0;
     }
 
-    /** The signal behind a repeater or comparator. */
+    /** The signal behind a repeater or comparator. A lit torch in its space counts as that, whichever way it faces. */
     static int intoRear(ServerLevel level, Spot spot, Piece diode) {
+        if (SharedTorches.powers(level, spot.pos())) {
+            return 15;
+        }
         Direction back = diode.state().getValue(BlockStateProperties.HORIZONTAL_FACING);
         MiniLinks.View view = MiniLinks.View.of(level);
         List<Spot> joined = MiniLinks.beside(view, spot, back);

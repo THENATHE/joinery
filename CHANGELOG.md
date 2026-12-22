@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0+26.4
+
+- A redstone torch shares a space with dust and small redstone. It takes one quarter and powers all redstone in its space. It goes out when the block it is attached to is powered, and burns out as usual.
+- Walls in quarters join each other, also across spaces, and join an ordinary wall beside them. Their rails have an outline and block movement.
+- Fixed: with ScalableLux on the client and not on the server, a lantern sharing a space with a larger block gave no light. With it on the server, a lantern beside full-size dust gave none.
+- Fixed: after a light mod was added to a world, lanterns that share a space stayed dark until something beside them changed.
+- Fixed: switching a lever in the space of dust with another source left the dust next to it dark.
+- Fixed: with Lithium or Alternate Current, full-size dust missed some levers and buttons that share a space nearby.
+
 ## 0.6.0+26.4
 
 - Small redstone climbs half a block, onto a slab or carpet, with a drawn riser.

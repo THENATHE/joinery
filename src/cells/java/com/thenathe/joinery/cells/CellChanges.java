@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -14,6 +15,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
@@ -59,6 +61,11 @@ public final class CellChanges {
         pieces.add(plan.piece());
         write(level, plan.pos(), pieces, null, Block.UPDATE_ALL);
         redstoneChanged(level, plan.pos(), Mini.hasAny(pieces), true);
+        BlockState placed = plan.piece().state();
+        if (Sharing.isTorch(placed)) {
+            // Beside dust or small redstone it isn't the block in the world, so the game tells nobody.
+            tellFarAround(level, plan.pos(), placed.getBlock());
+        }
     }
 
     /** Makes one piece the host without telling the neighbours; nothing about the space looks different. */
@@ -68,9 +75,9 @@ public final class CellChanges {
         if (cell == null) {
             return;
         }
-        // A small line changes strength all the time; the one the player meant is the one standing in that place.
+        // A small line changes strength and a torch switches; the one the player meant is the one standing in that place.
         Piece meant = cell.parts().contains(piece) ? piece : cell.parts().stream()
-                .filter(part -> Mini.is(part) && Spot.of(pos, piece).holds(part) && part.state().is(piece.state().getBlock()))
+                .filter(part -> (Mini.is(part) || Sharing.isTorch(part.state())) && Spot.of(pos, piece).holds(part) && part.state().is(piece.state().getBlock()))
                 .findFirst().orElse(null);
         if (meant != null) {
             write(level, pos, cell.pieces(host), meant, QUIET);
@@ -120,7 +127,8 @@ public final class CellChanges {
 
     /**
      * Lets the game act on one piece as the block it is: the piece is the block in the world for as long as that
-     * takes. Afterwards dust in the space is told, because a lever beside it may have switched.
+     * takes. Afterwards dust in the space is told, because a lever beside it may have switched, and so is the dust
+     * around it, which found no dust here meanwhile.
      */
     public static <T> T actOnPiece(Level level, BlockPos pos, Piece piece, Supplier<T> action) {
         focus(level, pos, piece);
@@ -131,6 +139,7 @@ public final class CellChanges {
             BlockState host = level.getBlockState(pos);
             if (Sharing.mustBeHost(host)) {
                 level.neighborChanged(pos, host.getBlock(), null);
+                tellFarAround(level, pos, host.getBlock());
             }
         }
     }
@@ -162,6 +171,11 @@ public final class CellChanges {
     /** Passes a scheduled tick on to the piece it was meant for. Returns false when it is the host's own. */
     public static boolean tickPiece(ServerLevel level, BlockPos pos, Block type) {
         Cell cell = CellLevel.of(level).get(pos);
+        if (cell != null && type instanceof RedstoneTorchBlock) {
+            // One torch may be the block in the world and others pieces beside it.
+            SharedTorches.tick(level, pos, type);
+            return false;
+        }
         if (cell == null || level.getBlockState(pos).is(type)) {
             return false;
         }
@@ -182,7 +196,9 @@ public final class CellChanges {
         Cell cell = CellLevel.of(level).get(pos);
         List<Piece> pieces = new ArrayList<>(cell.pieces(level.getBlockState(pos)));
         pieces.set(pieces.lastIndexOf(before), after);
-        write(level, pos, pieces, pieces.getFirst(), QUIET);
+        Piece host = pieces.getFirst();
+        // The port may be exchanged for a brighter or darker one.
+        write(level, pos, pieces, Mini.isPort(host.state()) ? null : host, QUIET);
     }
 
     /**
@@ -202,8 +218,9 @@ public final class CellChanges {
         boolean hadSmallRedstone = cell.parts().stream().anyMatch(part -> Mini.is(part) || Mini.isPort(part.state()));
         if (now.liquid()) {
             // Water washes small redstone away as it does the full-size kind.
-            standing.removeIf(Mini::is);
-            cell.parts().stream().filter(Mini::is).forEach(falling::add);
+            Predicate<Piece> washesAway = piece -> Mini.is(piece) || Sharing.isTorch(piece.state());
+            standing.removeIf(washesAway);
+            cell.parts().stream().filter(washesAway).forEach(falling::add);
         }
         falling.addAll(takeUnsupported(level, pos, standing));
         standing = new ArrayList<>(Mini.withPort(standing));
@@ -214,6 +231,7 @@ public final class CellChanges {
         }
         if (level instanceof ServerLevel) {
             falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
+            signalsLost(level, pos, falling);
         }
         redstoneChanged(level, pos, hadSmallRedstone, true);
     }
@@ -253,15 +271,23 @@ public final class CellChanges {
         boolean hadSmallRedstone = Mini.hasAny(cell.parts());
         write(level, pos, standing, null, Block.UPDATE_ALL);
         falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
-        if (falling.stream().anyMatch(piece -> piece.state().isSignalSource())) {
-            // A lever that fell was powering what is around the space, and what is around the block it was on.
-            Block block = level.getBlockState(pos).getBlock();
-            level.updateNeighborsAt(pos, block);
-            for (Direction side : Direction.values()) {
-                level.updateNeighborsAt(pos.relative(side), block);
-            }
-        }
+        signalsLost(level, pos, falling);
         redstoneChanged(level, pos, hadSmallRedstone, true);
+    }
+
+    /** A lever or torch that fell was powering what is around the space, and what is around the block it was on. */
+    private static void signalsLost(Level level, BlockPos pos, List<Piece> fallen) {
+        if (fallen.stream().anyMatch(piece -> piece.state().isSignalSource())) {
+            tellFarAround(level, pos, level.getBlockState(pos).getBlock());
+        }
+    }
+
+    /** Tells the blocks around a space, and those around them, as the game does for a lever or torch that switches. */
+    static void tellFarAround(Level level, BlockPos pos, Block changed) {
+        level.updateNeighborsAt(pos, changed);
+        for (Direction side : Direction.values()) {
+            level.updateNeighborsAt(pos.relative(side), changed);
+        }
     }
 
     private static boolean isSupported(Level level, BlockPos pos, Piece piece, List<Piece> standing) {
@@ -281,6 +307,7 @@ public final class CellChanges {
         return pieces.stream().max(Comparator
                 // Small redstone is only heard by the rest of the world through its port.
                 .<Piece>comparingInt(piece -> Mini.isPort(piece.state()) ? 1 : 0)
+                .thenComparingInt(piece -> Sharing.mustBeHost(piece.state()) ? 1 : 0)
                 // A block that does something only goes on doing it as the block in the world.
                 .thenComparingInt(piece -> Sharing.canShare(piece.state()) ? 0 : 1)
                 .thenComparingInt(piece -> Sharing.LIGHT_FROM_HOST_ONLY ? piece.state().getLightEmission() : 0)

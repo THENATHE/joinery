@@ -102,7 +102,7 @@ class JoineryTest {
         Cell cell = new Cell(0, 0, 0, List.of(lantern));
         assertEquals(lantern, cell.pieceAt(host, new Vec3(0.75, 0.7, 0.57)));
         assertEquals(host, cell.pieceAt(host, new Vec3(0.2, 0.5, 0.2)).state());
-        assertEquals(15, cell.lightEmission(host));
+        assertEquals(15, cell.partsLight());
         assertFalse(cell.collision(host).isEmpty());
     }
 
@@ -210,6 +210,60 @@ class JoineryTest {
         assertEquals(1.5, collision.bounds().maxY, 1.0E-6);
     }
 
+    /** Spaces side by side to the east, each with the same block as its host; stone lies on the first of them if asked. */
+    private record Row(BlockPos start, BlockState host, List<Cell> cells, boolean covered) implements MiniLinks.View {
+        @Override
+        public Cell cell(BlockPos at) {
+            int index = at.getX() - start.getX();
+            return at.equals(start.east(index)) && index >= 0 && index < cells.size() ? cells.get(index) : null;
+        }
+
+        @Override
+        public BlockState block(BlockPos at) {
+            if (covered && at.getY() == start.getY() + 1) {
+                return Blocks.STONE.defaultBlockState();
+            }
+            return cell(at) != null ? host : Blocks.AIR.defaultBlockState();
+        }
+    }
+
+    @Test
+    void wallsInQuartersRunOnAndKeepTheirPostsAtTheEnds() {
+        BlockState wall = Blocks.COBBLESTONE_WALL.defaultBlockState();
+        BlockPos pos = new BlockPos(0, 64, 0);
+        Piece first = new Piece(wall, -4, 0, -4);
+        Piece second = new Piece(Blocks.BRICK_WALL.defaultBlockState(), 4, 0, -4);
+        Cell cell = new Cell(-4, 0, -4, List.of(second));
+        Cell next = new Cell(-4, 0, -4, List.of());
+        MiniLinks.View open = new Row(pos, wall, List.of(cell, next), false);
+        List<Piece> posts = Posts.in(cell, wall);
+        assertEquals(List.of(first, second), posts);
+
+        // Any wall joins any wall, also in the next space. The one in the middle of the row is all rail.
+        assertTrue(Posts.hasPartner(open, pos, first, Direction.EAST, posts));
+        assertTrue(Posts.hasPartner(open, pos, second, Direction.EAST, posts));
+        assertFalse(Posts.hidesPost(open, pos, first, posts));
+        assertTrue(Posts.hidesPost(open, pos, second, posts));
+        assertFalse(Posts.hidesPost(open, pos.east(), first, Posts.in(next, wall)));
+
+        var outline = Posts.rails(open, pos, cell, wall, false);
+        assertTrue(contains(outline, 0.75, 0.8, 0.25));
+        assertTrue(contains(outline, 0.95, 0.8, 0.25));
+        assertFalse(contains(outline, 0.75, 0.8, 0.03));
+        assertEquals(14.0 / 16, outline.bounds().maxY, 1.0E-6);
+        assertEquals(1.5, Posts.rails(open, pos, cell, wall, true).bounds().maxY, 1.0E-6);
+
+        // Under a block the rails reach up to it.
+        MiniLinks.View covered = new Row(pos, wall, List.of(cell, next), true);
+        assertEquals(1.0, Posts.rails(covered, pos, cell, wall, false).bounds().maxY, 1.0E-6);
+        assertTrue(Posts.hidesPost(covered, pos, second, posts));
+
+        // A corner keeps its post, and a fence doesn't join a wall.
+        Cell corner = new Cell(-4, 0, -4, List.of(second, new Piece(wall, -4, 0, 4)));
+        assertFalse(Posts.hidesPost(new Row(pos, wall, List.of(corner), false), pos, first, Posts.in(corner, wall)));
+        assertFalse(Posts.joins(wall, Blocks.OAK_FENCE.defaultBlockState()));
+    }
+
     private static boolean contains(net.minecraft.world.phys.shapes.VoxelShape shape, double x, double y, double z) {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(x, y, z));
     }
@@ -217,8 +271,11 @@ class JoineryTest {
     @Test
     void redstoneThatNeedsTheWorldStaysTheBlockInTheWorld() {
         assertTrue(Sharing.mustBeHost(Blocks.REDSTONE_WIRE.defaultBlockState()));
-        assertTrue(Sharing.mustBeHost(Blocks.REDSTONE_TORCH.defaultBlockState()));
-        assertTrue(Sharing.mustBeHost(Blocks.REDSTONE_WALL_TORCH.defaultBlockState()));
+        // A torch leaves that place to dust, and is told apart from an ordinary torch.
+        assertFalse(Sharing.mustBeHost(Blocks.REDSTONE_TORCH.defaultBlockState()));
+        assertTrue(Sharing.isTorch(Blocks.REDSTONE_TORCH.defaultBlockState()));
+        assertTrue(Sharing.isTorch(Blocks.REDSTONE_WALL_TORCH.defaultBlockState()));
+        assertFalse(Sharing.isTorch(Blocks.TORCH.defaultBlockState()));
         assertFalse(Sharing.mustBeHost(Blocks.LEVER.defaultBlockState()));
         assertFalse(Sharing.mustBeHost(Blocks.TORCH.defaultBlockState()));
     }
@@ -230,6 +287,7 @@ class JoineryTest {
         assertTrue(Sharing.hangsOnNeighbour(lever.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL)));
         assertTrue(Sharing.hangsOnNeighbour(Blocks.STONE_BUTTON.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.CEILING)));
         assertTrue(Sharing.hangsOnNeighbour(Blocks.WALL_TORCH.defaultBlockState()));
+        assertTrue(Sharing.hangsOnNeighbour(Blocks.REDSTONE_WALL_TORCH.defaultBlockState()));
         assertFalse(Sharing.hangsOnNeighbour(Blocks.TORCH.defaultBlockState()));
         assertFalse(Sharing.hangsOnNeighbour(Blocks.LANTERN.defaultBlockState()));
     }

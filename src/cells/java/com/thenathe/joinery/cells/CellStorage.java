@@ -44,7 +44,12 @@ final class CellStorage {
     static void load(ServerLevel level, LevelChunk chunk) {
         List<Entry> entries = chunk.getAttached(CELLS);
         if (entries != null) {
-            entries.forEach(entry -> CellLevel.of(level).put(entry.pos.asLong(), entry.cell));
+            entries.forEach(entry -> {
+                CellLevel.of(level).put(entry.pos.asLong(), entry.cell);
+                if (entry.cell.partsLight() > 0) {
+                    Cells.lightWhenLoaded(level, entry.pos);
+                }
+            });
         }
     }
 

@@ -46,6 +46,11 @@ public final class JoineryQa implements FabricClientGameTest {
         this.context = context;
         try {
             context.getInput().resizeWindow(1280, 720);
+            if ("remote-light".equals(System.getProperty("joinery.qa.scenario"))) {
+                remoteLight();
+                write();
+                return;
+            }
             var save = play();
             if (save != null) {
                 game = save.open();
@@ -83,6 +88,10 @@ public final class JoineryQa implements FabricClientGameTest {
         smallRedstoneMeetsTheRest();
         footing();
         fencesBesidePosts();
+        torchesBesideRedstone();
+        smallRedstoneMeetsFullSize();
+        wallsInQuarters();
+        lightBesideDust();
         anywhere();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
@@ -108,6 +117,56 @@ public final class JoineryQa implements FabricClientGameTest {
         picture("create-world");
         context.setScreen(() -> new net.minecraft.client.gui.screens.TitleScreen());
         context.waitTicks(5);
+    }
+
+    /**
+     * On a dedicated server that has no light mod, for a client that has one: that client works light out for itself. Needs
+     * {@code run_server.py} with {@code --server} and {@code --address} to match. With {@code --prop built=true} the space is
+     * taken as an earlier run left it, to see an old world with a light mod put on its server.
+     */
+    private void remoteLight() {
+        String address = System.getProperty("joinery.qa.address");
+        context.runOnClient(client -> net.minecraft.client.gui.screens.ConnectScreen.startConnecting(client.gui.screen(), client,
+                net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address),
+                new net.minecraft.client.multiplayer.ServerData("qa", address, net.minecraft.client.multiplayer.ServerData.Type.OTHER), false, null));
+        for (int tick = 0; tick < 600 && !context.computeOnClient(client -> client.player != null && client.gui.screen() == null); tick++) {
+            context.waitTick();
+        }
+        BlockPos pos = new BlockPos(0, -60, 3);
+        console("gamemode creative @a", "time set midnight", "tp @a 0.5 -60 1.2 0 30");
+        boolean besideDust = Boolean.getBoolean("joinery.qa.dust");
+        String host = besideDust ? "redstone_wire" : "oak_slab";
+        if (!Boolean.getBoolean("joinery.qa.built")) {
+            console("setblock 0 -60 3 " + host, "item replace entity @a weapon.mainhand with lantern 4");
+            context.getInput().holdKey(InputConstants.KEY_LALT);
+            click(0.25, besideDust ? -60 : -59.5, 3.3);
+            context.getInput().releaseKey(InputConstants.KEY_LALT);
+        }
+        context.waitTicks(20);
+        String state = context.computeOnClient(client -> client.level.getBlockState(pos) + " " + CellLevel.of(client.level).get(pos).parts());
+        check("the " + host + " is the block in the world", state.startsWith("Block{minecraft:" + host + "}") && state.contains("minecraft:lantern"), state);
+        check("the lantern on it gives light", remoteLightAt(pos) == 15 && remoteLightAt(pos.east(2)) == 13,
+                remoteLightAt(pos) + " " + remoteLightAt(pos.east(2)));
+        // Any change close by makes the client work the light out again.
+        console("setblock 2 -60 3 glowstone");
+        console("setblock 2 -60 3 air");
+        check("and keeps it when a light beside it goes", remoteLightAt(pos) == 15 && remoteLightAt(pos.east(2)) == 13,
+                remoteLightAt(pos) + " " + remoteLightAt(pos.east(2)));
+        picture("remote-light");
+    }
+
+    private int remoteLightAt(BlockPos pos) {
+        return context.computeOnClient(client -> client.level.getBrightness(LightLayer.BLOCK, pos));
+    }
+
+    /** Hands commands to the dedicated server's console and gives it time to run them. */
+    private void console(String... commands) {
+        try {
+            Files.writeString(Path.of(System.getProperty("joinery.qa.serverDir"), "console-command.txt"), String.join("\n", commands) + "\n");
+        } catch (java.io.IOException problem) {
+            throw new java.io.UncheckedIOException(problem);
+        }
+        context.waitTicks(40);
     }
 
     // ---- what the data packs end up with --------------------------------------------------------
@@ -1321,7 +1380,7 @@ public final class JoineryQa implements FabricClientGameTest {
         command("setblock 143 -61 3 stone");
         command("kill @e[type=item]");
 
-        // A redstone torch shares a space as the block in the world, and goes on working.
+        // A redstone torch without other redstone in its space is the block in the world, and goes on working.
         BlockPos torch = new BlockPos(146, -60, 3);
         command("setblock 147 -60 3 redstone_lamp");
         stand(146.5, -60, 1.2, 0, 30);
@@ -1388,6 +1447,314 @@ public final class JoineryQa implements FabricClientGameTest {
         check("and can be aimed at", outlined, "");
         stand(154.2, -59, 0.8, -25, 35);
         picture("fence-beside-posts");
+    }
+
+    private void smallPlacing(boolean small) {
+        context.runOnClient(client -> com.thenathe.joinery.client.ClientConfig.get().smallRedstone = small);
+    }
+
+    /** Whether the torch in a space is lit; empty when there is none. */
+    private java.util.Optional<Boolean> torchAt(int x) {
+        return piecesAt(new BlockPos(x, -60, 3)).stream()
+                .filter(piece -> com.thenathe.joinery.cells.Sharing.isTorch(piece.state()))
+                .map(piece -> piece.state().getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT)).findFirst();
+    }
+
+    private boolean torchIs(int x, boolean lit) {
+        return torchAt(x).equals(java.util.Optional.of(lit));
+    }
+
+    /** Dust one block down, beside the block under a space, that can power that block and not the dust on it. */
+    private void prepareInput(int x) {
+        command("setblock %d -62 4 stone".formatted(x));
+        command("setblock %d -60 4 stone".formatted(x));
+        command("setblock %d -61 4 redstone_wire[north=side,south=side]".formatted(x));
+    }
+
+    private void input(int x, boolean on) {
+        command("setblock %d -61 5 %s".formatted(x, on ? "redstone_block" : "stone"));
+        context.waitTicks(20);
+    }
+
+    /** A redstone torch beside dust and beside small redstone powers everything in its space, and still inverts. */
+    private void torchesBesideRedstone() {
+        command("fill 160 -61 0 232 -61 7 stone");
+
+        // Beside full-size dust.
+        smallPlacing(false);
+        BlockPos dusty = new BlockPos(162, -60, 3);
+        prepareInput(162);
+        command("setblock 161 -60 3 redstone_wire");
+        command("setblock 163 -60 3 redstone_lamp");
+        stand(162.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 162.5, 3.5);
+        placeSmall("minecraft:redstone_torch", 162.75, 3.75);
+        context.waitTicks(4);
+        check("a torch shares with full-size dust and powers it", piecesAt(dusty).size() == 2 && torchIs(162, true)
+                && dustAt(162).contains("redstone_wire") && dustAt(162).contains("power=15") && lit(163)
+                && !dustAt(161).contains("power=0"), dustAt(161) + dustAt(163) + piecesAt(dusty));
+        picture("torch-beside-dust");
+        context.waitTicks(100);
+        check("and isn't put out by the dust it lights", torchIs(162, true) && lit(163), piecesAt(dusty));
+        input(162, true);
+        check("it goes out when the block under it is powered, and the dust with it", torchIs(162, false)
+                && dustAt(162).contains("power=0") && dustAt(161).contains("power=0") && !lit(163),
+                dustAt(161) + dustAt(163) + piecesAt(dusty));
+        input(162, false);
+        check("and comes back when the block isn't", torchIs(162, true) && dustAt(162).contains("power=15") && lit(163),
+                dustAt(163) + piecesAt(dusty));
+        look(162.75, -59.6, 3.75);
+        context.waitTicks(3);
+        context.getInput().pressKey(options -> options.keyAttack);
+        context.waitTicks(8);
+        check("mining the torch leaves the dust, without power", piecesAt(dusty).size() == 1 && dustAt(162).contains("power=0")
+                && !lit(163), dustAt(163) + piecesAt(dusty));
+        placeSmall("minecraft:redstone_torch", 162.75, 3.75);
+        look(162.4, -59.95, 3.4);
+        context.waitTicks(3);
+        context.getInput().pressKey(options -> options.keyAttack);
+        context.waitTicks(8);
+        check("mining the dust leaves the torch, which goes on working", piecesAt(dusty).size() == 1 && torchIs(162, true) && lit(163),
+                dustAt(163) + piecesAt(dusty));
+        placeSmall("minecraft:redstone", 162.3, 3.3);
+        context.waitTicks(4);
+        check("dust goes in beside a torch that was there first", piecesAt(dusty).size() == 2 && torchIs(162, true)
+                && dustAt(162).contains("redstone_wire") && dustAt(162).contains("power=15"), piecesAt(dusty));
+
+        // Among small redstone: a line, a repeater and a comparator, none of which is given anything but the torch's power.
+        smallPlacing(true);
+        BlockPos small = new BlockPos(167, -60, 3);
+        prepareInput(167);
+        command("setblock 168 -60 3 redstone_lamp");
+        stand(165.5, -60, 3.5, -90, 30);
+        placeSmall("minecraft:redstone_torch", 167.75, 3.75);
+        placeSmall("minecraft:repeater", 167.75, 3.25);
+        placeSmall("minecraft:redstone", 167.25, 3.75);
+        placeSmall("minecraft:comparator", 167.25, 3.25);
+        context.waitTicks(10);
+        check("a torch takes one quarter beside small redstone and powers all of it", piecesAt(small).size() == 5
+                && torchIs(167, true) && lit(168) && smallRunning(small, true) && dustAt(167).contains("light=7"),
+                dustAt(168) + dustAt(167) + piecesAt(small));
+        stand(167.5, -59, 1.2, 0, 50);
+        picture("torch-beside-small-redstone");
+        input(167, true);
+        check("and all of it stops when the torch goes out", torchIs(167, false) && !lit(168) && smallRunning(small, false)
+                && dustAt(167).contains("light=0"), dustAt(168) + dustAt(167) + piecesAt(small));
+        input(167, false);
+        check("and starts again with it", torchIs(167, true) && lit(168) && smallRunning(small, true), dustAt(168) + piecesAt(small));
+
+        // Dust that leads the torch's own power back under it makes a clock, which burns out.
+        smallPlacing(false);
+        command("setblock 173 -62 3 stone");
+        stand(172.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 172.5, 3.5);
+        placeSmall("minecraft:redstone_torch", 172.25, 3.75);
+        command("setblock 173 -61 3 redstone_wire");
+        context.waitTicks(60);
+        boolean everLit = false;
+        for (int tick = 0; tick < 30; tick++) {
+            context.waitTick();
+            everLit |= !torchIs(172, false);
+        }
+        check("a torch that switches too fast burns out", !everLit && dustAt(172).contains("power=0"), piecesAt(new BlockPos(172, -60, 3)));
+        command("setblock 173 -61 3 stone");
+        context.waitTicks(180);
+        check("and recovers", torchIs(172, true) && dustAt(172).contains("power=15"), piecesAt(new BlockPos(172, -60, 3)));
+
+        // The world rule keeps a torch out.
+        setRedstoneRule(false);
+        command("setblock 176 -60 3 redstone_wire");
+        stand(176.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone_torch", 176.75, 3.75);
+        check("no torch beside dust while the rule is off", piecesAt(new BlockPos(176, -60, 3)).size() == 1
+                && torchAt(176).isEmpty(), piecesAt(new BlockPos(176, -60, 3)));
+        setRedstoneRule(true);
+
+        // On a wall, over small dust.
+        smallPlacing(true);
+        BlockPos hanging = new BlockPos(180, -60, 3);
+        command("setblock 180 -60 4 stone");
+        stand(180.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 180.25, 3.25);
+        give("minecraft:redstone_torch", 2);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(180.5, -59.4, 4);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        context.waitTicks(4);
+        check("a torch on the wall of a space powers the small dust in it", torchIs(180, true) && strengths(hanging).equals(List.of(30))
+                && piecesAt(hanging).toString().contains("redstone_wall_torch"), piecesAt(hanging));
+        command("setblock 180 -61 4 redstone_torch");
+        context.waitTicks(8);
+        check("and goes out when that wall is powered", torchIs(180, false) && strengths(hanging).equals(List.of(0)), piecesAt(hanging));
+        command("setblock 180 -60 4 air");
+        context.waitTicks(4);
+        check("and drops when the wall goes", torchAt(180).isEmpty() && smallAt(hanging).size() == 1, piecesAt(hanging));
+
+        // A lever in the space of dust that has another source: switching it leaves the dust around as it was.
+        smallPlacing(false);
+        command("setblock 183 -60 3 redstone_block");
+        command("fill 184 -60 3 187 -60 3 redstone_wire");
+        stand(186.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:lever", 186.25, 3.25);
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        String before = dustAt(187);
+        click(186.25, -59.9, 3.25);
+        String during = dustAt(187);
+        click(186.25, -59.9, 3.25);
+        context.waitTicks(4);
+        check("switching a lever beside dust leaves the dust next to it with its other source", before.contains("power=12")
+                && !during.contains("power=12") && dustAt(187).contains("power=12") && dustAt(186).contains("power=13"),
+                before + during + dustAt(187) + dustAt(186));
+
+        // A lever that isn't the block in the world powers the dust in the next space.
+        command("setblock 191 -60 3 redstone_wire");
+        stand(190.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:lantern", 190.25, 3.75);
+        placeSmall("minecraft:lever", 190.75, 3.25);
+        command("item replace entity @a weapon.mainhand with air");
+        context.waitTicks(3);
+        click(190.75, -59.9, 3.25);
+        context.waitTicks(4);
+        check("a lever beside a lantern powers the dust in the next space", dustAt(191).contains("power=15"),
+                dustAt(191) + piecesAt(new BlockPos(190, -60, 3)));
+        smallPlacing(true);
+    }
+
+    /** Whether the line, the repeater and the comparator of a space are all at full strength, or all without power. */
+    private boolean smallRunning(BlockPos pos, boolean on) {
+        List<Piece> small = smallAt(pos);
+        return small.size() == 3 && small.stream().allMatch(piece ->
+                com.thenathe.joinery.cells.Mini.isWire(piece) ? piece.data() == (on ? 30 : 0)
+                        : com.thenathe.joinery.cells.Mini.outputPower(piece) == (on ? 15 : 0));
+    }
+
+    /** Two quarters of small dust in a row through a space, along the side the player stands on. */
+    private void placeSmallLine(int x) {
+        stand(x + 0.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", x + 0.25, 3.25);
+        placeSmall("minecraft:redstone", x + 0.75, 3.25);
+    }
+
+    /** Small lines into and out of the game's own repeaters and comparators. */
+    private void smallRedstoneMeetsFullSize() {
+        placeSmallLine(194);
+        command("setblock 195 -60 3 repeater[facing=west]");
+        command("setblock 196 -60 3 redstone_lamp");
+        command("setblock 193 -60 3 redstone_block");
+        context.waitTicks(8);
+        check("a small line powers a full-size repeater", dustAt(195).contains("powered=true") && lit(196), dustAt(195) + dustAt(196));
+        command("setblock 193 -60 3 air");
+        context.waitTicks(8);
+        check("and lets go of it", dustAt(195).contains("powered=false") && !lit(196), dustAt(195) + dustAt(196));
+
+        BlockPos comparing = new BlockPos(200, -60, 3);
+        command("fill 198 -60 3 199 -60 3 redstone_wire");
+        placeSmallLine(200);
+        command("setblock 201 -60 3 comparator[facing=west]");
+        command("setblock 202 -60 3 redstone_wire");
+        command("setblock 197 -60 3 redstone_block");
+        context.waitTicks(8);
+        check("full-size dust is joined to a small line, and the line to a full-size comparator", dustAt(199).contains("east=side")
+                && game.getServer().computeOnServer(server -> {
+                    var view = com.thenathe.joinery.cells.MiniLinks.View.of(server.overworld());
+                    return com.thenathe.joinery.cells.MiniLinks.links(view, new com.thenathe.joinery.cells.Spot(comparing, 4, 0, -4))
+                            .equals(java.util.EnumSet.of(net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST));
+                }), dustAt(199) + piecesAt(comparing));
+        check("a full-size comparator passes on the strength of a small line", dustAt(202).contains("power=13"),
+                dustAt(202) + piecesAt(comparing));
+
+        placeSmallLine(207);
+        command("setblock 206 -60 3 repeater[facing=west]");
+        command("setblock 208 -60 3 redstone_lamp");
+        command("setblock 205 -60 3 redstone_block");
+        context.waitTicks(8);
+        check("a full-size repeater powers a small line", strengths(new BlockPos(207, -60, 3)).equals(List.of(29, 30)) && lit(208),
+                dustAt(206) + piecesAt(new BlockPos(207, -60, 3)));
+        command("setblock 205 -60 3 air");
+        context.waitTicks(8);
+        check("and lets go of that", strengths(new BlockPos(207, -60, 3)).equals(List.of(0, 0)) && !lit(208),
+                dustAt(206) + piecesAt(new BlockPos(207, -60, 3)));
+
+        placeSmallLine(213);
+        command("setblock 212 -60 3 comparator[facing=west]");
+        command("setblock 211 -60 3 composter[level=4]");
+        context.waitTicks(8);
+        check("a full-size comparator gives a small line its strength", strengths(new BlockPos(213, -60, 3)).equals(List.of(7, 8)),
+                dustAt(212) + piecesAt(new BlockPos(213, -60, 3)));
+        stand(200.5, -59, 0.4, 0, 45);
+        picture("small-meets-full-size");
+    }
+
+    /** Whether a point of a space, from its corner, is inside what can be aimed at there, or inside what blocks the way. */
+    private boolean solidAt(BlockPos pos, boolean collision, double x, double y, double z) {
+        return context.computeOnClient(client -> {
+            var state = client.level.getBlockState(pos);
+            var shape = collision ? state.getCollisionShape(client.level, pos) : state.getShape(client.level, pos);
+            return shape.toAabbs().stream().anyMatch(box -> box.contains(x, y, z));
+        });
+    }
+
+    /** Walls in quarters run on into each other and into an ordinary wall. */
+    private void wallsInQuarters() {
+        BlockPos first = new BlockPos(217, -60, 3);
+        give("minecraft:cobblestone_wall", 16);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        for (int x = 217; x <= 218; x++) {
+            stand(x + 0.5, -60, 1.2, 0, 30);
+            click(x + 0.25, -60, 3.75);
+            click(x + 0.75, -60, 3.75);
+        }
+        // One on its own, for the ordinary walls on both sides of it.
+        stand(223.5, -60, 1.2, 0, 30);
+        click(223.75, -60, 3.75);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        for (int x : new int[] {219, 222, 224}) {
+            stand(x + 0.5, -60, 1.2, 0, 30);
+            click(x + 0.5, -60, 3.5);
+        }
+        check("walls stand in quarters", piecesAt(first).size() == 2 && piecesAt(first.east()).size() == 2, piecesAt(first));
+        check("a wall in the middle of a row is a rail without a post", solidAt(first, false, 0.75, 0.8, 0.75)
+                && !solidAt(first, false, 0.75, 0.95, 0.75) && !solidAt(first, false, 0.75, 0.8, 0.53)
+                && solidAt(first.east(), false, 0.02, 0.8, 0.75), "");
+        check("and the one at the end keeps its post", solidAt(first, false, 0.25, 0.95, 0.75), "");
+        check("the rail of a wall blocks the way", solidAt(first, true, 0.75, 1.4, 0.75) && !solidAt(first, true, 0.75, 0.8, 0.25), "");
+        check("an ordinary wall holds out an arm to a wall on its side", dustAt(219).contains("west=low") && dustAt(224).contains("west=low"),
+                dustAt(219) + dustAt(224));
+        check("the arm runs on to it", solidAt(first.east(), false, 0.95, 0.8, 0.4), "");
+        check("and none to one on the far side", dustAt(222).contains("cobblestone_wall") && dustAt(222).contains("east=none")
+                && dustAt(222).contains("up=true"), dustAt(222));
+        stand(218.5, -57, 0.5, 0, 45);
+        picture("walls-in-quarters");
+        command("setblock 218 -59 3 stone");
+        context.waitTicks(4);
+        check("a wall under a block reaches up to it", solidAt(first.east(), false, 0.5, 0.97, 0.75), "");
+        command("setblock 218 -59 3 air");
+    }
+
+    /** Dust has to be the block in the world, so a lantern beside it never is; its light has to count all the same. */
+    private void lightBesideDust() {
+        smallPlacing(false);
+        BlockPos bright = new BlockPos(228, -60, 3);
+        stand(228.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 228.5, 3.5);
+        placeSmall("minecraft:lantern", 228.75, 3.75);
+        context.waitTicks(5);
+        check("a lantern beside full-size dust gives light", piecesAt(bright).size() == 2 && dustAt(228).contains("redstone_wire")
+                && blockLight(bright).equals(List.of(15, 15)), blockLight(bright) + " " + piecesAt(bright));
+        command("setblock 230 -60 3 glowstone");
+        context.waitTicks(5);
+        command("setblock 230 -60 3 air");
+        context.waitTicks(5);
+        check("and keeps it when a light beside it goes", blockLight(bright).equals(List.of(15, 15))
+                && blockLight(bright.east(2)).equals(List.of(13, 13)), blockLight(bright) + " " + blockLight(bright.east(2)));
+        smallPlacing(true);
+    }
+
+    /** The light of blocks at a place, on the server and on the client. */
+    private List<Integer> blockLight(BlockPos pos) {
+        return List.of(game.getServer().computeOnServer(server -> server.overworld().getBrightness(LightLayer.BLOCK, pos)),
+                context.computeOnClient(client -> client.level.getBrightness(LightLayer.BLOCK, pos)));
     }
 
     /**

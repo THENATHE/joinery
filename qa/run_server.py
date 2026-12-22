@@ -1,6 +1,6 @@
 """Run a local Fabric 26.4 server with Joinery for QA, in the foreground, as its own supervisor.
 
-Usage: python3 -I qa/run_server.py <label> [--port N] [--fresh] [--mod-jar PATH]
+Usage: python3 -I qa/run_server.py <label> [--port N] [--fresh] [--mod-jar PATH] [--extra-jar PATH ...]
 
 The server lives in qa/servers/<label> (git-ignored): offline mode on 127.0.0.1, a flat world, JoineryOwner as an
 operator. Console commands: append lines to console-command.txt in that folder;
@@ -31,6 +31,7 @@ parser.add_argument("label")
 parser.add_argument("--port", type=int, default=25597)
 parser.add_argument("--fresh", action="store_true", help="delete the world and the mod's settings first")
 parser.add_argument("--mod-jar", default=str(PROJECT / f"build/libs/joinery-{VERSION}.jar"))
+parser.add_argument("--extra-jar", action="append", default=[])
 args = parser.parse_args()
 
 run = QA / "servers" / args.label
@@ -69,7 +70,7 @@ mods = run / "mods"
 if mods.exists():
     shutil.rmtree(mods)
 mods.mkdir()
-for source in (artifact("net.fabricmc.fabric-api", "fabric-api", "0.169.2+26.4"), Path(args.mod_jar)):
+for source in (artifact("net.fabricmc.fabric-api", "fabric-api", "0.169.2+26.4"), Path(args.mod_jar), *map(Path, args.extra_jar)):
     shutil.copy2(source, mods / source.name)
 mod_audit = [{"file": jar.name, "sha256": hashlib.sha256(jar.read_bytes()).hexdigest()} for jar in sorted(mods.glob("*.jar"))]
 

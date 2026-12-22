@@ -1,5 +1,6 @@
 package com.thenathe.joinery.cells;
 
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
@@ -17,11 +18,17 @@ public final class CellSignals {
 
     /** The strongest signal the other pieces give in a direction, or zero. */
     public static int ofParts(BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
-        if (ASKING_PIECE.get()) {
-            return 0;
-        }
+        return strongest(level, pos, direction, direct, state -> true);
+    }
+
+    /** The strongest direct signal the levers and buttons of a space give in a direction, or zero. */
+    static int ofSwitches(BlockGetter level, BlockPos pos, Direction direction) {
+        return strongest(level, pos, direction, true, Sharing::worksAsPiece);
+    }
+
+    private static int strongest(BlockGetter level, BlockPos pos, Direction direction, boolean direct, Predicate<BlockState> which) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell == null) {
+        if (cell == null || ASKING_PIECE.get()) {
             return 0;
         }
         int strongest = 0;
@@ -30,7 +37,7 @@ public final class CellSignals {
             for (Piece part : cell.parts()) {
                 BlockState state = part.state();
                 // Quarter-size redstone answers through the port, by where each piece lies.
-                if (state.isSignalSource() && !Mini.is(part)) {
+                if (state.isSignalSource() && !Mini.is(part) && which.test(state)) {
                     strongest = Math.max(strongest, direct ? state.getDirectSignal(level, pos, direction) : state.getSignal(level, pos, direction));
                 }
             }
@@ -45,6 +52,29 @@ public final class CellSignals {
         int strongest = 0;
         for (Direction direction : Direction.values()) {
             strongest = Math.max(strongest, ofParts(level, pos, direction, false));
+        }
+        return strongest;
+    }
+
+    /**
+     * What full-size dust gets from the pieces of its own space and of the spaces around it, also through a solid
+     * block. The game's wiring hears most of these itself. Mods that speed it up only ask blocks that give a signal
+     * and aren't dust, and so miss a lever beside a lantern, or a torch in the next piece of dust's space.
+     */
+    public static int intoDust(BlockGetter level, BlockPos dust) {
+        int strongest = intoOwnSpace(level, dust);
+        for (Direction towards : Direction.values()) {
+            BlockPos beside = dust.relative(towards);
+            strongest = Math.max(strongest, ofParts(level, beside, towards, false));
+            for (Direction onward : Direction.values()) {
+                if (strongest == 15) {
+                    return strongest;
+                }
+                int through = ofParts(level, beside.relative(onward), onward, true);
+                if (through > strongest && level.getBlockState(beside).isRedstoneConductor(level, beside)) {
+                    strongest = through;
+                }
+            }
         }
         return strongest;
     }

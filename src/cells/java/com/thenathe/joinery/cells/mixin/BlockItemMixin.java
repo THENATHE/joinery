@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A fence placed beside a space of posts holds out an arm to the posts on its side of that space, and none to a
+ * A fence or wall placed beside a space of posts holds out an arm to the posts on its side of that space, and none to a
  * space whose posts all stand on the far side. The game would go by the block the world holds there.
  */
 @Mixin(BlockItem.class)

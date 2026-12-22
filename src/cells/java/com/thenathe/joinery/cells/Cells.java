@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -21,6 +22,8 @@ public final class Cells implements ModInitializer {
     private static final Map<ServerLevel, Set<BlockPos>> ORPHANED = new HashMap<>();
     /** Spaces beside which something changed, whose pieces are looked at when the tick ends. */
     private static final Map<ServerLevel, Set<BlockPos>> DISTURBED = new HashMap<>();
+    /** Spaces that were just loaded with a piece in them that gives light. */
+    private static final Map<ServerLevel, Set<BlockPos>> LOADED_LIGHTS = new HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -31,10 +34,13 @@ public final class Cells implements ModInitializer {
         MiniRedstone.register();
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> CellLevel.of(level).removeChunk(chunk.getPos()));
         ServerTickEvents.END_LEVEL_TICK.register(Cells::settleOrphans);
+        ServerTickEvents.END_LEVEL_TICK.register(Cells::lightLoaded);
+        ServerTickEvents.END_LEVEL_TICK.register(SharedTorches::tick);
         ServerTickEvents.END_LEVEL_TICK.register(CopperParts::tick);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             ORPHANED.clear();
             DISTURBED.clear();
+            LOADED_LIGHTS.clear();
         });
     }
 
@@ -49,13 +55,35 @@ public final class Cells implements ModInitializer {
         }
     }
 
+    static void lightWhenLoaded(ServerLevel level, BlockPos pos) {
+        LOADED_LIGHTS.computeIfAbsent(level, key -> new LinkedHashSet<>()).add(pos);
+    }
+
     /**
-     * Something changed beside a block. In a shared space a piece may have lost the floor or wall that held it; the
-     * game only asks that of the block in the world.
+     * A chunk whose light is worked out from nothing, such as when a light mod was added or taken away, only has the
+     * light of its blocks. A lantern beside one of them is lit again here.
+     */
+    private static void lightLoaded(ServerLevel level) {
+        Set<BlockPos> loaded = LOADED_LIGHTS.remove(level);
+        if (loaded == null) {
+            return;
+        }
+        for (BlockPos pos : loaded) {
+            if (level.isLoaded(pos) && level.getBrightness(LightLayer.BLOCK, pos)
+                    < CellLevel.lightAt(level, pos.asLong(), level.getBlockState(pos).getLightEmission())) {
+                level.getChunkSource().getLightEngine().checkBlock(pos);
+            }
+        }
+    }
+
+    /**
+     * Something changed beside a block. In a shared space a piece may have lost the floor or wall that held it, or a
+     * torch may have to switch; the game only asks that of the block in the world.
      */
     public static void onNeighbourChanged(Level level, BlockPos pos) {
         if (level instanceof ServerLevel serverLevel && CellLevel.of(level).get(pos) != null) {
             DISTURBED.computeIfAbsent(serverLevel, key -> new LinkedHashSet<>()).add(pos.immutable());
+            SharedTorches.look(serverLevel, pos);
         }
     }
 

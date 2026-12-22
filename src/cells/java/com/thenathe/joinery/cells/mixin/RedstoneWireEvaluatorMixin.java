@@ -23,6 +23,6 @@ abstract class RedstoneWireEvaluatorMixin {
 
     @ModifyReturnValue(method = "getBlockSignal", at = @At("RETURN"))
     private int joinery$fromOwnSpace(int signal, Level level, BlockPos pos) {
-        return Math.max(signal, CellSignals.intoOwnSpace(level, pos));
+        return Math.max(signal, CellSignals.intoDust(level, pos));
     }
 }
