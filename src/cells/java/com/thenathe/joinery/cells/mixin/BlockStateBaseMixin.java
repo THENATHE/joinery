@@ -19,7 +19,6 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CrossCollisionBlock;
-import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -74,7 +73,7 @@ abstract class BlockStateBaseMixin {
         }
     }
 
-    /** A fence standing in a quarter of a shared space is a post: it doesn't reach for the neighbours of the space. */
+    /** A fence or wall standing in a quarter of a shared space is a post: it doesn't reach for the neighbours of the space. */
     @Inject(method = "updateShape", at = @At("HEAD"), cancellable = true)
     private void joinery$keepPost(LevelReader level, ScheduledTickAccess ticks, BlockPos pos, Direction direction, BlockPos neighbourPos,
             BlockState neighbourState, RandomSource random, CallbackInfoReturnable<BlockState> callback) {
@@ -83,7 +82,7 @@ abstract class BlockStateBaseMixin {
         }
     }
 
-    /** And a fence beside the space reaches for the posts on its side of it, and for no others. A raised block isn't dropped for what is under the space. */
+    /** And a fence or wall beside the space reaches for the posts on its side of it, and for no others. A raised block isn't dropped for what is under the space. */
     @ModifyReturnValue(method = "updateShape", at = @At("RETURN"))
     private BlockState joinery$noArmTowardsPost(BlockState updated, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
             Direction direction, BlockPos neighbourPos, BlockState neighbourState, RandomSource random) {
@@ -92,15 +91,7 @@ abstract class BlockStateBaseMixin {
             Cell cell = CellLevel.find(level, pos);
             return cell != null && cell.host(asState()).dy() != 0 ? asState() : updated;
         }
-        if (updated.getBlock() instanceof CrossCollisionBlock && direction.getAxis().isHorizontal()) {
-            Cell cell = CellLevel.find(level, neighbourPos);
-            if (cell != null && !Posts.in(cell, neighbourState).isEmpty()) {
-                // An arm only towards posts that stand on this side of their space.
-                return updated.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(direction),
-                        Posts.reaches(cell, neighbourState, direction.getOpposite(), updated));
-            }
-        }
-        return updated;
+        return direction.getAxis().isHorizontal() ? Posts.towardsPosts(updated, level, pos, direction) : updated;
     }
 
     @Unique

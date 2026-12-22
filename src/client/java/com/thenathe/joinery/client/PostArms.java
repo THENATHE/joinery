@@ -14,14 +14,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 /**
- * Draws the rails between fence posts that stand in the quarters of shared spaces. The rails are the fence's own
- * side model, moved to the post and cut to length, so every fence and pane, modded ones too, joins in its own look.
+ * Draws the rails between fence posts and walls that stand in the quarters of shared spaces. The rails are the
+ * fence's own side model, moved to the post and cut to length, so every fence, pane and wall, modded ones too, joins
+ * in its own look.
  *
  * Two posts half a block apart get one rail, drawn by the one to the north or west. A post next to an ordinary
  * fence in the neighbouring space is joined by carrying that fence's arm a little into this space and turning it
@@ -43,7 +43,9 @@ final class PostArms {
             for (Direction side : new Direction[] {Direction.EAST, Direction.SOUTH}) {
                 if (Posts.hasPartner(view, pos, post, side, posts)) {
                     // From the middle of this post to the middle of the next, half a block on.
-                    rail(post.state(), side, 0.5f, 1, post.dx() / 16f, post.dy() / 16f, post.dz() / 16f, emitter, level, pos, random);
+                    boolean tall = Posts.isRailTall(view, pos, post, side);
+                    rail(Posts.armed(post.state(), side, tall), side, 0.5f, 1, post.dx() / 16f, post.dy() / 16f, post.dz() / 16f,
+                            emitter, level, pos, random);
                 }
             }
         }
@@ -60,7 +62,9 @@ final class PostArms {
             }
             // The neighbour's arm, carried on from the edge of this space to the row the posts stand in.
             boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-            rail(near.getFirst().state(), side, positive ? 0.75f : 0, positive ? 1 : 0.25f, 0, 0, 0, emitter, level, pos, random);
+            boolean tall = Posts.isArmTall(fence, side.getOpposite());
+            rail(Posts.armed(near.getFirst().state(), side, tall), side, positive ? 0.75f : 0, positive ? 1 : 0.25f, 0, 0, 0,
+                    emitter, level, pos, random);
             Direction across = side.getClockWise();
             for (Piece post : near) {
                 Direction inwards = Posts.towards(post, across) > 0 ? across.getOpposite() : across;
@@ -68,7 +72,8 @@ final class PostArms {
                 boolean joinedAcross = near.stream().anyMatch(other -> other != post && Posts.joins(post.state(), other.state()));
                 if (!joinedAcross) {
                     boolean inwardsPositive = inwards.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-                    rail(post.state(), inwards, inwardsPositive ? 0.5f : 0.25f, inwardsPositive ? 0.75f : 0.5f,
+                    rail(Posts.armed(post.state(), inwards, tall), inwards, inwardsPositive ? 0.5f : 0.25f,
+                            inwardsPositive ? 0.75f : 0.5f,
                             post.dx() / 16f, 0, post.dz() / 16f, emitter, level, pos, random);
                 }
             }
@@ -79,10 +84,9 @@ final class PostArms {
      * Emits the fence's arm to one side, kept between {@code from} and {@code to} along that side's axis (in blocks,
      * before it is moved) and then moved by the given distance.
      */
-    private static void rail(BlockState post, Direction side, float from, float to, float dx, float dy, float dz, QuadEmitter emitter,
+    private static void rail(BlockState armed, Direction side, float from, float to, float dx, float dy, float dz, QuadEmitter emitter,
             BlockAndTintGetter level, BlockPos pos, RandomSource random) {
-        BlockState bare = post.getBlock().defaultBlockState();
-        BlockState armed = bare.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side), true);
+        BlockState bare = armed.getBlock().defaultBlockState();
         int axis = side.getAxis().ordinal();
         AABB postBox = bare.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()).bounds();
         boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;

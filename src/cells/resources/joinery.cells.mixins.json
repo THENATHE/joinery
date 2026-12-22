@@ -19,7 +19,8 @@
         "PathNavigationRegionMixin",
         "PlayerChunkSenderMixin",
         "ServerGamePacketListenerImplMixin",
-        "ServerPlayerGameModeMixin"
+        "ServerPlayerGameModeMixin",
+        "WallBlockInvoker"
     ],
     "injectors": { "defaultRequire": 1 }
 }

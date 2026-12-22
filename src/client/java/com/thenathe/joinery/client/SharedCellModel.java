@@ -4,6 +4,7 @@ import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.cells.Posts;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.BooleanOp;
@@ -56,9 +57,13 @@ final class SharedCellModel extends WrapperBlockStateModel {
             return;
         }
         Piece host = cell.host(state);
+        MiniLinks.View view = ClientCells.view(level);
+        List<Piece> posts = Posts.in(cell, state);
         // The renderer shifts flowers and grass at random; pieces take that back to stand exactly in their slots.
         Vec3 shift = state.getOffset(pos);
-        if (Mini.is(host)) {
+        if (Posts.isPost(host) && Posts.hidesPost(view, pos, host, posts)) {
+            // A wall that runs straight on is all rail.
+        } else if (Mini.is(host)) {
             emitSmall(host, shift, emitter, level, pos, random);
         } else if (runsThroughAnotherPiece(host, cell.pieces(state))) {
             emitDrawnIn(wrapped, host, shift, emitter, level, pos, random);
@@ -72,6 +77,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
         }
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
+            if (Posts.isPost(part) && Posts.hidesPost(view, pos, part, posts)) {
+                continue;
+            }
             random.setSeed(part.state().getSeed(pos));
             if (Mini.is(part)) {
                 emitSmall(part, shift, emitter, level, pos, random);
