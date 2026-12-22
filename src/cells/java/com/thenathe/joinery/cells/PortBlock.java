@@ -10,6 +10,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -23,6 +25,9 @@ import org.jspecify.annotations.Nullable;
  * It is deliberately not redstone dust, which those mods would take into their own wiring.
  */
 public final class PortBlock extends Block {
+    /** How bright the brightest piece of the space is. */
+    public static final IntegerProperty LIGHT = IntegerProperty.create("light", 0, 15);
+
     /** Set while full-size dust works out its own strength, where a mod has taken that over from the game. */
     private static final ThreadLocal<Boolean> DUST_ASKS = ThreadLocal.withInitial(() -> false);
     /** Set while this mod asks what full-size dust would get if no small line were there. */
@@ -30,6 +35,12 @@ public final class PortBlock extends Block {
 
     PortBlock(Properties properties) {
         super(properties);
+        registerDefaultState(stateDefinition.any().setValue(LIGHT, 0));
+    }
+
+    @Override
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(LIGHT);
     }
 
     @Override

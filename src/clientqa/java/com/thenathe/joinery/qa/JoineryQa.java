@@ -33,6 +33,8 @@ import net.minecraft.world.level.block.Blocks;
 /** Plays through Joinery's features in a fresh world with real key presses and clicks, and takes pictures. */
 public final class JoineryQa implements FabricClientGameTest {
     private static final BlockPos TABLE = new BlockPos(0, -60, 3);
+    /** Where a small repeater is left waiting when the world is closed. */
+    private static final BlockPos WAITING = new BlockPos(5, -60, -9);
 
     private final Map<String, Object> checks = new LinkedHashMap<>();
     private final List<String> failures = new ArrayList<>();
@@ -78,12 +80,14 @@ public final class JoineryQa implements FabricClientGameTest {
         rails();
         redstone();
         smallRedstone();
+        smallRedstoneMeetsTheRest();
         anywhere();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
         }
         settings();
+        startWaitBeforeLeaving();
         var save = game.getWorldSave();
         game.close();
         return save;
@@ -299,6 +303,8 @@ public final class JoineryQa implements FabricClientGameTest {
 
     private void checkReloaded() {
         context.waitTicks(20);
+        check("a small repeater's wait goes on after the world was closed", blockAt(WAITING.east()).contains("lit=true"),
+                blockAt(WAITING.east()) + piecesAt(WAITING));
         check("shared space survives a reload", cell() != null && cell().parts().size() == 1, describe());
         check("client has it after a reload", context.computeOnClient(client -> CellLevel.of(client.level).get(TABLE) != null), "");
         picture("reloaded");
@@ -1073,6 +1079,185 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(4);
         check("small redstone that was built goes on working", lit(75), piecesAt(switched));
         setRedstoneRule(true);
+    }
+
+    private String dustAt(int x) {
+        return blockAt(new BlockPos(x, -60, 3));
+    }
+
+    private List<Integer> strengths(BlockPos pos) {
+        return smallAt(pos).stream().filter(com.thenathe.joinery.cells.Mini::isWire).map(Piece::data).sorted().toList();
+    }
+
+    /** Small lines over steps, and where they meet full-size dust and the blocks around them. */
+    private void smallRedstoneMeetsTheRest() {
+        command("fill 98 -61 0 150 -61 7 stone");
+
+        // From the floor onto a slab in the next space, half a block up, and on to a lamp.
+        BlockPos low = new BlockPos(100, -60, 3);
+        BlockPos high = new BlockPos(101, -60, 3);
+        command("setblock 101 -60 3 oak_slab");
+        command("setblock 102 -60 3 redstone_lamp");
+        stand(100.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 100.25, 3.25);
+        placeSmall("minecraft:redstone", 100.75, 3.25);
+        give("minecraft:redstone", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(101.25, -59.5, 3.25);
+        click(101.75, -59.5, 3.25);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("setblock 99 -60 3 redstone_block");
+        context.waitTicks(6);
+        check("a small line climbs from the floor onto a slab in the next space", lit(102)
+                && strengths(low).equals(List.of(29, 30)) && strengths(high).equals(List.of(27, 28))
+                && smallAt(high).stream().allMatch(piece -> piece.dy() == 8), piecesAt(low) + " " + piecesAt(high));
+        stand(100.2, -59, 0.6, -25, 35);
+        picture("small-climb");
+        command("setblock 99 -60 3 air");
+        context.waitTicks(6);
+        check("and the whole climb goes dark together", !lit(102) && strengths(low).equals(List.of(0, 0))
+                && strengths(high).equals(List.of(0, 0)), piecesAt(low) + " " + piecesAt(high));
+
+        // A small line powers a solid block, and with it a lamp, but not full-size dust on the far side of the block.
+        BlockPos into = new BlockPos(105, -60, 3);
+        command("setblock 106 -60 3 stone");
+        command("setblock 106 -60 4 redstone_lamp");
+        command("setblock 107 -60 3 redstone_wire");
+        stand(105.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 105.25, 3.25);
+        placeSmall("minecraft:redstone", 105.75, 3.25);
+        command("setblock 104 -60 3 redstone_block");
+        context.waitTicks(6);
+        check("a small line powers a solid block but not the full-size dust behind it",
+                blockAt(new BlockPos(106, -60, 4)).contains("lit=true") && dustAt(107).contains("power=0"),
+                blockAt(new BlockPos(106, -60, 4)) + dustAt(107) + piecesAt(into));
+        command("setblock 104 -60 3 air");
+        context.waitTicks(6);
+
+        // Full-size dust lit by a small line goes dark with it at once.
+        BlockPos feeding = new BlockPos(110, -60, 3);
+        command("fill 111 -60 3 114 -60 3 redstone_wire");
+        stand(110.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 110.25, 3.25);
+        placeSmall("minecraft:redstone", 110.75, 3.25);
+        command("setblock 110 -59 3 redstone_block");
+        context.waitTicks(6);
+        check("a small line lights a row of full-size dust", dustAt(111).contains("power=15") && dustAt(114).contains("power=12"),
+                dustAt(111) + dustAt(114) + piecesAt(feeding));
+        command("setblock 110 -59 3 air");
+        context.waitTicks(2);
+        check("and they go dark at once when the source goes", dustAt(111).contains("power=0") && dustAt(114).contains("power=0")
+                && strengths(feeding).equals(List.of(0, 0)), dustAt(111) + dustAt(114) + piecesAt(feeding));
+        // Dust with a source of its own goes on holding the line up.
+        command("setblock 115 -60 3 redstone_block");
+        context.waitTicks(4);
+        check("full-size dust with its own source powers the small line", dustAt(111).contains("power=12")
+                && strengths(feeding).equals(List.of(21, 22)), dustAt(111) + piecesAt(feeding));
+        command("setblock 110 -59 3 redstone_block");
+        context.waitTicks(4);
+        command("setblock 110 -59 3 air");
+        context.waitTicks(2);
+        check("and holds it up when the line's own source goes", dustAt(111).contains("power=12")
+                && strengths(feeding).equals(List.of(21, 22)), dustAt(111) + piecesAt(feeding));
+        command("setblock 115 -60 3 air");
+        context.waitTicks(2);
+        check("until that source goes too", dustAt(111).contains("power=0") && strengths(feeding).equals(List.of(0, 0)),
+                dustAt(111) + piecesAt(feeding));
+
+        // A lone line points every way. Joined to a new line in the next space it runs straight, and lets go of the lamp beside it.
+        BlockPos turning = new BlockPos(118, -60, 3);
+        command("setblock 118 -60 4 redstone_lamp");
+        command("setblock 118 -59 3 redstone_block");
+        stand(118.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 118.75, 3.75);
+        context.waitTicks(4);
+        boolean litBefore = blockAt(new BlockPos(118, -60, 4)).contains("lit=true");
+        stand(119.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 119.25, 3.75);
+        context.waitTicks(8);
+        check("a line that turns away from a lamp lets go of it", litBefore && blockAt(new BlockPos(118, -60, 4)).contains("lit=false")
+                && strengths(turning).equals(List.of(30)), litBefore + blockAt(new BlockPos(118, -60, 4)) + piecesAt(turning));
+
+        // The pick key takes the small piece that is looked at.
+        command("gamemode creative @a");
+        command("item replace entity @a weapon.mainhand with air");
+        stand(118.5, -60, 1.2, 0, 30);
+        look(118.75, -59.97, 3.75);
+        context.waitTicks(3);
+        context.getInput().pressKey(options -> options.keyPickItem);
+        context.waitTicks(6);
+        check("the pick key takes a small piece", held().is(net.minecraft.world.item.Items.REDSTONE), held());
+        command("item replace entity @a weapon.mainhand with air");
+        command("gamemode survival @a");
+
+        // A lantern beside small dust lights its space through the block the world holds there.
+        BlockPos bright = new BlockPos(122, -60, 3);
+        stand(122.5, -60, 1.2, 0, 30);
+        placeSmall("minecraft:redstone", 122.25, 3.25);
+        placeSmall("minecraft:lantern", 122.75, 3.75);
+        check("a lantern shares with small redstone and lights the space", piecesAt(bright).size() == 3
+                && blockAt(bright).contains("redstone_port") && blockAt(bright).contains("light=15")
+                && game.getServer().computeOnServer(server -> server.overworld().getBrightness(LightLayer.BLOCK, bright)) == 15
+                && context.computeOnClient(client -> client.level.getBrightness(LightLayer.BLOCK, bright)) == 15,
+                blockAt(bright) + piecesAt(bright));
+
+        // A small repeater pointing into the side of a full-size one locks it.
+        BlockPos locking = new BlockPos(126, -60, 2);
+        command("setblock 126 -60 3 repeater[facing=west]");
+        stand(126.5, -60, 0.2, 0, 30);
+        placeSmall("minecraft:redstone", 126.25, 2.25);
+        placeSmall("minecraft:repeater", 126.25, 2.75);
+        command("setblock 126 -59 2 redstone_block");
+        context.waitTicks(8);
+        check("a small repeater locks the full-size repeater beside it", dustAt(126).contains("locked=true")
+                && smallAt(locking).stream().anyMatch(piece -> piece.state().toString().contains("powered=true")),
+                dustAt(126) + piecesAt(locking));
+        command("setblock 125 -60 3 redstone_block");
+        context.waitTicks(8);
+        check("which then keeps what it had", dustAt(126).contains("powered=false"), dustAt(126));
+        command("setblock 126 -59 2 air");
+        context.waitTicks(12);
+        check("and goes on when the small one lets go", dustAt(126).contains("locked=false") && dustAt(126).contains("powered=true"),
+                dustAt(126) + piecesAt(locking));
+
+        // A small comparator reads an item frame on the far side of a block, as a full-size one does.
+        BlockPos reading = new BlockPos(132, -60, 3);
+        stand(130.5, -60, 3.5, -90, 30);
+        placeSmall("minecraft:comparator", 132.25, 3.25);
+        stand(132.5, -60, 1.2, 0, 30);
+        command("summon item_frame 130 -60 3 {Facing:4b,Item:{id:\"minecraft:stone\",count:1},ItemRotation:3b}");
+        command("setblock 131 -60 3 stone");
+        context.waitTicks(6);
+        check("a small comparator reads an item frame through a block", smallAt(reading).stream()
+                .anyMatch(piece -> piece.state().toString().contains("comparator") && piece.data() == 4), piecesAt(reading));
+    }
+
+    /**
+     * A small repeater that is waiting when the world is closed goes on waiting. Time is stopped, so the wait is sure
+     * to be under way; the pulse it lets through afterwards switches a copper bulb, which stays switched.
+     */
+    private void startWaitBeforeLeaving() {
+        // The settings checks before this one end with shared spaces switched off.
+        game.getServer().runOnServer(server -> com.thenathe.joinery.config.ServerSettings.get().sharedSpaces = true);
+        context.runOnClient(client -> {
+            com.thenathe.joinery.config.ServerSettings.received().sharedSpaces = true;
+            com.thenathe.joinery.client.ClientConfig.get().smallRedstone = true;
+        });
+        command("setblock 6 -60 -9 copper_bulb");
+        stand(3.5, -60, -8.5, -90, 30);
+        give("minecraft:repeater", 4);
+        context.getInput().holdKey(InputConstants.KEY_LALT);
+        click(5.25, -60, -8.75);
+        give("minecraft:redstone", 4);
+        click(5.75, -60, -8.75);
+        context.getInput().releaseKey(InputConstants.KEY_LALT);
+        command("tick freeze");
+        context.waitTicks(3);
+        command("setblock 4 -60 -9 redstone_block");
+        command("setblock 4 -60 -9 air");
+        context.waitTicks(3);
+        check("nothing has come through while time stands still", blockAt(WAITING.east()).contains("lit=false")
+                && smallAt(WAITING).size() == 2, blockAt(WAITING.east()) + piecesAt(WAITING));
     }
 
     /** Sets the world rule where the server keeps it and where the client keeps what it was sent. */

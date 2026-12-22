@@ -3,6 +3,7 @@ package com.thenathe.joinery.cells;
 import com.thenathe.joinery.cells.MiniDiodes.RepeaterStep;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,10 +20,13 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ComparatorMode;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
  * What quarter-size redstone does. The game's wiring never sees these pieces; this works out their power itself and
@@ -42,6 +47,8 @@ public final class MiniRedstone {
         final Set<BlockPos> loaded = new LinkedHashSet<>();
         final Set<BlockPos> lowered = new LinkedHashSet<>();
         final MiniTicks<Spot> ticks = new MiniTicks<>();
+        /** Chunks whose waits have changed since they were last written into the chunk. */
+        final Set<ChunkPos> unsavedWaits = new HashSet<>();
         boolean running;
     }
 
@@ -52,12 +59,56 @@ public final class MiniRedstone {
     static void register() {
         Mini.register();
         ServerTickEvents.END_LEVEL_TICK.register(MiniRedstone::tick);
-        // Waits aren't saved. Whatever was waiting when the chunk was put away is looked at again.
-        ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> CellLevel.of(level).forEachIn(chunk.getPos(), (pos, cell) -> {
-            if (Mini.hasAny(cell.parts())) {
-                state(level).loaded.add(pos);
+        ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
+            State state = state(level);
+            // The waits that were going on when the chunk was put away go on. One that is overdue ends on the next tick.
+            for (CellStorage.Wait wait : CellStorage.waits(chunk)) {
+                state.ticks.schedule(wait.spot(), Math.max(wait.until(), level.getGameTime() + 1));
             }
-        }));
+            // Its small pieces also look around once, because what is beside the chunk may have changed meanwhile.
+            CellLevel.of(level).forEachIn(chunk.getPos(), (pos, cell) -> {
+                if (Mini.hasAny(cell.parts())) {
+                    state.loaded.add(pos);
+                }
+            });
+        });
+        ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
+            State state = state(level);
+            saveWaits(level, state, chunk);
+            state.unsavedWaits.remove(chunk.getPos());
+            state.ticks.waiting().keySet().stream().filter(spot -> chunk.getPos().contains(spot.pos())).forEach(state.ticks::cancel);
+        });
+        ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> server.getAllLevels().forEach(MiniRedstone::saveWaits));
+    }
+
+    /** Writes the waits of every chunk where they changed into that chunk, which saves them with the world. */
+    private static void saveWaits(ServerLevel level) {
+        State state = state(level);
+        for (ChunkPos chunk : state.unsavedWaits) {
+            if (level.hasChunk(chunk.x(), chunk.z())) {
+                saveWaits(level, state, level.getChunk(chunk.x(), chunk.z()));
+            }
+        }
+        state.unsavedWaits.clear();
+    }
+
+    private static void saveWaits(ServerLevel level, State state, LevelChunk chunk) {
+        List<CellStorage.Wait> waits = new ArrayList<>();
+        state.ticks.waiting().forEach((spot, until) -> {
+            if (chunk.getPos().contains(spot.pos())) {
+                waits.add(new CellStorage.Wait(spot, until));
+            }
+        });
+        if (!waits.equals(CellStorage.waits(chunk))) {
+            CellStorage.saveWaits(chunk, waits);
+        }
+    }
+
+    private static void startWait(ServerLevel level, Spot spot, int ticks) {
+        State state = state(level);
+        if (state.ticks.schedule(spot, level.getGameTime() + ticks)) {
+            state.unsavedWaits.add(ChunkPos.containing(spot.pos()));
+        }
     }
 
     private static void tick(ServerLevel level) {
@@ -65,7 +116,10 @@ public final class MiniRedstone {
         if (!state.loaded.isEmpty()) {
             List<BlockPos> loaded = List.copyOf(state.loaded);
             state.loaded.clear();
-            loaded.forEach(pos -> touched(level, pos));
+            loaded.forEach(pos -> {
+                CellChanges.lightPort(level, pos);
+                touched(level, pos);
+            });
         }
         if (!state.lowered.isEmpty()) {
             // By now the full-size dust around a network that was let down has settled too.
@@ -74,10 +128,12 @@ public final class MiniRedstone {
             lowered.forEach(pos -> touched(level, pos));
         }
         for (Spot spot : state.ticks.takeDue(level.getGameTime())) {
+            state.unsavedWaits.add(ChunkPos.containing(spot.pos()));
             if (level.isLoaded(spot.pos())) {
                 finishWait(level, spot);
             }
         }
+        saveWaits(level);
     }
 
     /** Something in or beside a space changed: its lines, repeaters and comparators look at their surroundings again. */
@@ -102,8 +158,10 @@ public final class MiniRedstone {
         }
     }
 
-    /** Pieces were added to or taken from a space, or a lever in it was switched. */
-    static void spaceChanged(ServerLevel level, BlockPos pos) {
+    /**
+     * A lever in a space was switched, or, with {@code piecesChanged}, pieces were added to it or taken from it.
+     */
+    static void spaceChanged(ServerLevel level, BlockPos pos, boolean piecesChanged) {
         touched(level, pos);
         // A line may climb to this space from one beside it that lies a block lower, or drop to it from one higher.
         for (Direction side : Direction.Plane.HORIZONTAL) {
@@ -113,7 +171,24 @@ public final class MiniRedstone {
                 }
             }
         }
-        // What the space gives its surroundings may be different now, also through a block it powered.
+        tellAround(level, pos);
+        if (!piecesChanged) {
+            return;
+        }
+        // A line in the next space points another way once what it joined has come or gone. Its strength is the
+        // same, but it may power something else now, so what lies around that space is told as well.
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = pos.relative(side);
+            for (BlockPos joined : List.of(beside, beside.above(), beside.below())) {
+                if (level.isLoaded(joined) && Mini.isPort(level.getBlockState(joined))) {
+                    tellAround(level, joined);
+                }
+            }
+        }
+    }
+
+    /** What a space gives its surroundings may be different now, also through a block it powered. */
+    private static void tellAround(ServerLevel level, BlockPos pos) {
         level.updateNeighborsAt(pos, Mini.port());
         for (Direction side : Direction.values()) {
             BlockPos beside = pos.relative(side);
@@ -274,7 +349,6 @@ public final class MiniRedstone {
         if (piece == null || !Mini.isDiode(piece)) {
             return;
         }
-        MiniTicks<Spot> ticks = state(level).ticks;
         BlockState state = piece.state();
         if (Mini.isRepeater(piece)) {
             boolean locked = MiniPower.intoSide(level, spot, piece, true) > 0;
@@ -283,15 +357,15 @@ public final class MiniRedstone {
             }
             boolean input = MiniPower.intoRear(level, spot, piece) > 0;
             if (MiniDiodes.repeaterShouldWait(state.getValue(RepeaterBlock.POWERED), locked, input)) {
-                ticks.schedule(spot, level.getGameTime() + MiniDiodes.repeaterDelay(state.getValue(RepeaterBlock.DELAY)));
+                startWait(level, spot, MiniDiodes.repeaterDelay(state.getValue(RepeaterBlock.DELAY)));
             }
-        } else if (!ticks.isWaiting(spot)) {
+        } else if (!state(level).ticks.isWaiting(spot)) {
             boolean subtract = state.getValue(ComparatorBlock.MODE) == ComparatorMode.SUBTRACT;
             int rear = MiniPower.intoRear(level, spot, piece);
             int side = MiniPower.intoSide(level, spot, piece, false);
             if (MiniDiodes.comparatorOutput(subtract, rear, side) != piece.data()
                     || MiniDiodes.comparatorLit(subtract, rear, side) != state.getValue(ComparatorBlock.POWERED)) {
-                ticks.schedule(spot, level.getGameTime() + MiniDiodes.COMPARATOR_DELAY);
+                startWait(level, spot, MiniDiodes.COMPARATOR_DELAY);
             }
         }
     }
@@ -313,7 +387,7 @@ public final class MiniRedstone {
             Piece changed = piece.withState(state.setValue(RepeaterBlock.POWERED, step != RepeaterStep.TURN_OFF));
             swap(level, spot, piece, changed);
             if (step == RepeaterStep.PULSE) {
-                state(level).ticks.schedule(spot, level.getGameTime() + MiniDiodes.repeaterDelay(state.getValue(RepeaterBlock.DELAY)));
+                startWait(level, spot, MiniDiodes.repeaterDelay(state.getValue(RepeaterBlock.DELAY)));
             }
             outputChanged(level, spot, changed);
         }
@@ -358,6 +432,8 @@ public final class MiniRedstone {
             } else if (side == front) {
                 level.neighborChanged(beside, Mini.port(), null);
                 level.updateNeighborsAtExceptFromFacing(beside, Mini.port(), side.getOpposite(), null);
+                // A full-size repeater notes that it is locked when the shape of what is beside it changes.
+                level.neighborShapeChanged(side.getOpposite(), beside, spot.pos(), level.getBlockState(spot.pos()), Block.UPDATE_ALL, 512);
             }
         }
     }

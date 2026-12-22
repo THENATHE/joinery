@@ -39,7 +39,7 @@ public final class CellChanges {
         }
         pieces.add(plan.piece());
         write(level, plan.pos(), pieces, null, Block.UPDATE_ALL);
-        redstoneChanged(level, plan.pos(), Mini.hasAny(pieces));
+        redstoneChanged(level, plan.pos(), Mini.hasAny(pieces), true);
     }
 
     /** Makes one piece the host without telling the neighbours; nothing about the space looks different. */
@@ -62,12 +62,25 @@ public final class CellChanges {
     public static void settle(Level level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
         if (cell != null) {
-            List<Piece> pieces = Mini.withPort(cell.pieces(level.getBlockState(pos)));
-            if (pieces.isEmpty() || bestHost(pieces) != pieces.getFirst()) {
+            List<Piece> before = cell.pieces(level.getBlockState(pos));
+            List<Piece> pieces = Mini.withPort(before);
+            if (pieces.isEmpty() || bestHost(pieces) != pieces.getFirst() || !pieces.equals(before)) {
                 write(level, pos, pieces, null, QUIET);
             }
             // A small piece that was the host for a moment has forgotten its strength.
-            redstoneChanged(level, pos, Mini.hasAny(pieces));
+            redstoneChanged(level, pos, Mini.hasAny(pieces), false);
+        }
+    }
+
+    /** Makes the port of a space as bright as its pieces, where a world from before ports had light is loaded. */
+    static void lightPort(ServerLevel level, BlockPos pos) {
+        Cell cell = CellLevel.of(level).get(pos);
+        if (cell != null) {
+            List<Piece> before = cell.pieces(level.getBlockState(pos));
+            List<Piece> pieces = Mini.withPort(before);
+            if (!pieces.equals(before)) {
+                write(level, pos, pieces, null, QUIET);
+            }
         }
     }
 
@@ -104,9 +117,9 @@ public final class CellChanges {
     }
 
     /** Lets the small redstone in and around a space look again, after pieces came or went or a lever was switched. */
-    private static void redstoneChanged(Level level, BlockPos pos, boolean hasSmallRedstone) {
+    private static void redstoneChanged(Level level, BlockPos pos, boolean hasSmallRedstone, boolean piecesChanged) {
         if (hasSmallRedstone && level instanceof ServerLevel serverLevel) {
-            MiniRedstone.spaceChanged(serverLevel, pos);
+            MiniRedstone.spaceChanged(serverLevel, pos, piecesChanged);
         }
     }
 
@@ -166,7 +179,8 @@ public final class CellChanges {
         boolean free = now.isAir() || now.liquid();
         List<Piece> standing = new ArrayList<>(free ? cell.parts() : List.of());
         List<Piece> falling = new ArrayList<>(free ? List.of() : cell.parts());
-        boolean hadSmallRedstone = Mini.hasAny(cell.parts());
+        // The small piece that was mined was the block in the world; the port it leaves behind tells of it.
+        boolean hadSmallRedstone = cell.parts().stream().anyMatch(part -> Mini.is(part) || Mini.isPort(part.state()));
         if (now.liquid()) {
             // Water washes small redstone away as it does the full-size kind.
             standing.removeIf(Mini::is);
@@ -182,7 +196,7 @@ public final class CellChanges {
         if (level instanceof ServerLevel) {
             falling.forEach(piece -> Block.dropResources(piece.state(), level, pos));
         }
-        redstoneChanged(level, pos, hadSmallRedstone);
+        redstoneChanged(level, pos, hadSmallRedstone, true);
     }
 
     /** Takes out every piece that has nothing to stand on, also those that stood on one of the others. */

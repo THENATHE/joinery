@@ -8,9 +8,11 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
 
 /**
  * The power that reaches a quarter-size piece from everything that isn't a small line: the blocks around its space,
@@ -212,7 +214,10 @@ final class MiniPower {
         return Mini.isComparator(diode) ? measured(level, pos, state, back, signal) : signal;
     }
 
-    /** A comparator reads how full a container behind it is, directly or through one solid block, as the game's does. */
+    /**
+     * A comparator reads how full a container behind it is, directly or through one solid block, and an item frame
+     * hanging on the far side of that block, as the game's does.
+     */
     private static int measured(ServerLevel level, BlockPos pos, BlockState state, Direction back, int signal) {
         if (state.hasAnalogOutputSignal()) {
             return state.getAnalogOutputSignal(level, pos, back.getOpposite());
@@ -220,9 +225,12 @@ final class MiniPower {
         if (signal < 15 && state.isRedstoneConductor(level, pos)) {
             BlockPos beyond = pos.relative(back);
             BlockState container = level.getBlockState(beyond);
-            if (container.hasAnalogOutputSignal()) {
-                return Math.max(signal, container.getAnalogOutputSignal(level, beyond, back.getOpposite()));
+            int read = container.hasAnalogOutputSignal() ? container.getAnalogOutputSignal(level, beyond, back.getOpposite()) : -1;
+            List<ItemFrame> frames = level.getEntitiesOfClass(ItemFrame.class, new AABB(beyond), frame -> frame.getDirection() == back);
+            if (frames.size() == 1) {
+                read = Math.max(read, frames.getFirst().getAnalogOutput());
             }
+            return read < 0 ? signal : read;
         }
         return signal;
     }

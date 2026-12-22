@@ -1,29 +1,44 @@
 package com.thenathe.joinery.cells;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.TreeMap;
 
 /**
  * The waiting list for quarter-size repeaters and comparators. The game's own scheduled ticks belong to the block in
- * the world, and several small pieces share one of those, so they wait here instead. Nothing of it is saved: when a
- * chunk loads, its small repeaters and comparators are simply checked again.
+ * the world, and several small pieces share one of those, so they wait here instead. {@link MiniRedstone} keeps the
+ * list with the chunks it belongs to, so a wait goes on after the world was closed.
  *
  * @param <K> what waits
  */
 public final class MiniTicks<K> {
     private final TreeMap<Long, List<K>> byTime = new TreeMap<>();
-    private final Set<K> waiting = new HashSet<>();
+    private final Map<K, Long> waiting = new LinkedHashMap<>();
 
     public boolean isWaiting(K key) {
-        return waiting.contains(key);
+        return waiting.containsKey(key);
     }
 
-    public void schedule(K key, long time) {
-        if (waiting.add(key)) {
-            byTime.computeIfAbsent(time, at -> new ArrayList<>()).add(key);
+    /** Starts a wait until the given time. Returns false when the key is waiting already; that wait stays as it is. */
+    public boolean schedule(K key, long time) {
+        if (waiting.putIfAbsent(key, time) != null) {
+            return false;
+        }
+        byTime.computeIfAbsent(time, at -> new ArrayList<>()).add(key);
+        return true;
+    }
+
+    /** Ends a wait without anything happening. */
+    public void cancel(K key) {
+        Long time = waiting.remove(key);
+        if (time != null) {
+            List<K> keys = byTime.get(time);
+            keys.remove(key);
+            if (keys.isEmpty()) {
+                byTime.remove(time);
+            }
         }
     }
 
@@ -33,7 +48,12 @@ public final class MiniTicks<K> {
         while (!byTime.isEmpty() && byTime.firstKey() <= now) {
             due.addAll(byTime.pollFirstEntry().getValue());
         }
-        waiting.removeAll(due);
+        due.forEach(waiting::remove);
         return due;
+    }
+
+    /** Everything that waits, with the time it waits for. */
+    public Map<K, Long> waiting() {
+        return Map.copyOf(waiting);
     }
 }

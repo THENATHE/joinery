@@ -36,8 +36,10 @@ Without a key held or switched on, clicks place blocks as they always have.
   higher or lower, from the floor onto a carpet or a slab and from a slab onto the next whole block, and the dust is
   drawn running up the step. At the edge of its space a small line powers, and is powered by, whatever full-size dust
   lying there would: dust, lamps, pistons, solid blocks, repeaters. A lever or button in the same space powers the
-  small dust beside it. Small repeaters take their delay from clicking and can be locked from the side; small
-  comparators compare, subtract and read a container behind them. One setting switches between small and full size.
+  small dust beside it. Full-size dust and small dust never power each other through a solid block, as dust never
+  does. Small repeaters take their delay from clicking and can be locked from the side, and lock a full-size repeater
+  beside them; small comparators compare, subtract and read a container or an item frame behind them. A repeater or
+  comparator that is waiting when the world is closed goes on from there. One setting switches between small and full size.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -69,13 +71,10 @@ The files are `config/joinery-client.json` and `config/joinery-server.json`.
 - Pistons don't move shared spaces.
 - Redstone: torches and pressure plates can't share a space, and full-size repeaters and comparators can't either.
   Full-size dust on a slab doesn't step down visibly to dust beside it.
-- A small repeater can't lock a full-size one beside it. A small comparator doesn't read item frames. Small dust powers
-  full-size dust through a solid block, which full-size dust doesn't do. A lantern sharing a space with small
-  redstone gives no light when ScalableLux or Starlight is installed.
 - LiteLights' shadows and visual snow don't know about the extra pieces in a shared space yet.
 - A fence placed beside a space of corner posts afterwards may hold its arm the wrong way until something next to it changes.
 - The rails between corner posts are drawn only: they have no outline and don't block anything. Walls in quarters stand against each other without a rail.
-- With ScalableLux or Starlight on the client only, and not on the server, a lantern that shares with a larger block may give no light.
+- With ScalableLux or Starlight on the client only, and not on the server, a lantern that shares with a larger block may give no light. In a space with small redstone it does.
 - The always-on ghost has no outline for paintings hung the ordinary way.
 - Not built: real snow in shared spaces, fences passing through slabs, Iris support.
 

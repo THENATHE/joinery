@@ -158,6 +158,24 @@ class SmallRedstoneTest {
     }
 
     @Test
+    void waitsAreListedForSavingAndCanBeTakenBack() {
+        MiniTicks<String> ticks = new MiniTicks<>();
+        assertTrue(ticks.schedule("repeater", 108));
+        assertTrue(ticks.schedule("comparator", 102));
+        // A second wait for the same piece changes nothing.
+        assertFalse(ticks.schedule("repeater", 101));
+        assertEquals(Map.of("repeater", 108L, "comparator", 102L), ticks.waiting());
+
+        // A chunk that is put away takes its waits with it, and brings them back with the time they had.
+        ticks.cancel("repeater");
+        assertFalse(ticks.isWaiting("repeater"));
+        assertEquals(List.of("comparator"), ticks.takeDue(110));
+        assertTrue(ticks.schedule("repeater", 108));
+        assertEquals(List.of("repeater"), ticks.takeDue(110));
+        assertTrue(ticks.waiting().isEmpty());
+    }
+
+    @Test
     void aComparatorComparesAndSubtracts() {
         assertEquals(9, MiniDiodes.comparatorOutput(false, 9, 4));
         assertEquals(9, MiniDiodes.comparatorOutput(false, 9, 9));

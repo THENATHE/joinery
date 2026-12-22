@@ -35,6 +35,7 @@ public final class Mini {
         Identifier id = Shapes.id("redstone_port");
         port = Registry.register(BuiltInRegistries.BLOCK, id, new PortBlock(BlockBehaviour.Properties.of()
                 .noCollision().noOcclusion().instabreak().noLootTable().pushReaction(PushReaction.IMMOVEABLE)
+                .lightLevel(state -> state.getValue(PortBlock.LIGHT))
                 .setId(ResourceKey.create(Registries.BLOCK, id))));
     }
 
@@ -112,19 +113,25 @@ public final class Mini {
 
     /**
      * The pieces of a space with the port among them exactly when there is quarter-size redstone: it is added with
-     * the first such piece and goes with the last.
+     * the first such piece and goes with the last. The port is as bright as the brightest piece beside it. Mods that
+     * work out light themselves only ask the block in the world, which is the port, so a lantern in the space gives
+     * its light through it.
      */
     static List<Piece> withPort(List<Piece> pieces) {
-        boolean needed = hasAny(pieces);
-        boolean present = pieces.stream().anyMatch(piece -> isPort(piece.state()));
-        if (needed == present) {
+        Piece present = pieces.stream().filter(piece -> isPort(piece.state())).findFirst().orElse(null);
+        if (!hasAny(pieces)) {
+            return present == null ? pieces : pieces.stream().filter(piece -> piece != present).toList();
+        }
+        int light = pieces.stream().filter(piece -> piece != present).mapToInt(piece -> piece.state().getLightEmission()).max().orElse(0);
+        Piece wanted = new Piece(port.defaultBlockState().setValue(PortBlock.LIGHT, light), 0, 0, 0);
+        if (wanted.equals(present)) {
             return pieces;
         }
         List<Piece> changed = new ArrayList<>(pieces);
-        if (needed) {
-            changed.add(new Piece(port.defaultBlockState(), 0, 0, 0));
+        if (present == null) {
+            changed.add(wanted);
         } else {
-            changed.removeIf(piece -> isPort(piece.state()));
+            changed.set(changed.indexOf(present), wanted);
         }
         return changed;
     }

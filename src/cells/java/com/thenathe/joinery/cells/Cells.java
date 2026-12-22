@@ -19,23 +19,43 @@ import net.minecraft.world.phys.Vec3;
 public final class Cells implements ModInitializer {
     /** Spaces whose host was taken by something other than a player mining it, handled when the tick ends. */
     private static final Map<ServerLevel, Set<BlockPos>> ORPHANED = new HashMap<>();
+    /** Spaces beside which something changed, whose pieces are looked at when the tick ends. */
+    private static final Map<ServerLevel, Set<BlockPos>> DISTURBED = new HashMap<>();
 
     @Override
     public void onInitialize() {
         CellStorage.register();
         CellNetworking.register();
-        MiniRedstone.register();
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> CellStorage.load(level, chunk));
+        // After the line above: small redstone looks at the cells of a chunk once they are loaded.
+        MiniRedstone.register();
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> CellLevel.of(level).removeChunk(chunk.getPos()));
         ServerTickEvents.END_LEVEL_TICK.register(Cells::settleOrphans);
         ServerTickEvents.END_LEVEL_TICK.register(CopperParts::tick);
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> ORPHANED.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            ORPHANED.clear();
+            DISTURBED.clear();
+        });
     }
 
     private static void settleOrphans(ServerLevel level) {
         Set<BlockPos> orphaned = ORPHANED.remove(level);
         if (orphaned != null) {
             List.copyOf(orphaned).forEach(pos -> CellChanges.hostRemoved(level, pos));
+        }
+        Set<BlockPos> disturbed = DISTURBED.remove(level);
+        if (disturbed != null) {
+            disturbed.stream().filter(level::isLoaded).forEach(pos -> CellChanges.dropUnsupported(level, pos));
+        }
+    }
+
+    /**
+     * Something changed beside a block. In a shared space a piece may have lost the floor or wall that held it; the
+     * game only asks that of the block in the world.
+     */
+    public static void onNeighbourChanged(Level level, BlockPos pos) {
+        if (level instanceof ServerLevel serverLevel && CellLevel.of(level).get(pos) != null) {
+            DISTURBED.computeIfAbsent(serverLevel, key -> new LinkedHashSet<>()).add(pos.immutable());
         }
     }
 
