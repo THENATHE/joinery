@@ -79,11 +79,13 @@ Without a key held or switched on, clicks place blocks as they always have.
 
 Open them from Mod Menu (optional) or with the settings key. Your own choices are the ghost, the snap distance for
 frames and paintings, wheel or strip, and what the B key covers. The ghost has a choice for each kind of thing (small
-blocks, shapes, other blocks, frames and paintings): only with shared placing, or always. "Visual building helper" shows
-all of them for every ordinary click, whatever those choices and "Show the ghost" say, and turns nothing else on. "Place anywhere in the
-space" puts a block wherever there is room in the space you click, without aiming at a quarter. "Redstone with shared
-placing" chooses between small redstone in a quarter and full-size dust that takes the whole space. Operators can also turn shared spaces, off-grid
-hanging or the redstone probe off for the whole world and limit how many blocks fit in a space. That leaves everything already built as it is.
+blocks, shapes, other blocks, frames and paintings): only with shared placing, or always. "Visual building helper"
+shows all of them for every ordinary click, whatever those choices and "Show the ghost" say, and turns nothing else on.
+It also works on a server without Joinery. "Place anywhere in the space" puts a block wherever there is room in the
+space you click, without aiming at a quarter. "Redstone with shared placing" chooses between small redstone in a
+quarter and full-size dust that takes the whole space. Operators can also turn shared spaces, off-grid hanging or the
+redstone probe off for the whole world and limit how many blocks fit in a space. That leaves everything already built
+as it is.
 
 The files are `config/joinery-client.json` and `config/joinery-server.json`.
 

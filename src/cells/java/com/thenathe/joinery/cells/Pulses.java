@@ -147,6 +147,9 @@ public final class Pulses {
 
     /** The signal a place gives in a direction because of a pulse, or zero. */
     static int signal(BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
+        if (!any) {
+            return 0;
+        }
         int strongest = 0;
         for (Running running : in(level)) {
             strongest = Math.max(strongest, running.pulse.signal(pos, direction, direct));

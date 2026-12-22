@@ -71,6 +71,7 @@ public final class JoineryQa implements FabricClientGameTest {
             if ("helper".equals(System.getProperty("joinery.qa.scenario"))) {
                 openWorld();
                 helperRound();
+                stand(3.5, -60, -8.5, -90, 30);
                 command("tick freeze");
                 pulseBeforeLeaving();
                 var save = game.getWorldSave();
@@ -137,6 +138,7 @@ public final class JoineryQa implements FabricClientGameTest {
         }
         settings();
         helperRound();
+        stand(3.5, -60, -8.5, -90, 30);
         startWaitBeforeLeaving();
         pulseBeforeLeaving();
         var save = game.getWorldSave();
@@ -2480,15 +2482,16 @@ public final class JoineryQa implements FabricClientGameTest {
 
     /** Leaves dust lit by the probe in a world that stands still, for {@link #checkProbeAfterReload}. */
     private void pulseBeforeLeaving() {
+        command("setblock 5 -60 -6 redstone_wire");
         game.getServer().runOnServer(server -> com.thenathe.joinery.cells.Pulses.start(server.overworld(),
-                new net.minecraft.world.phys.BlockHitResult(new net.minecraft.world.phys.Vec3(452.5, -59.95, 3.5), net.minecraft.core.Direction.UP,
-                        new BlockPos(452, -60, 3), false)));
-        check("the power lasts while the game is stopped", dustAt(452).contains("power=15"), dustAt(452));
+                new net.minecraft.world.phys.BlockHitResult(new net.minecraft.world.phys.Vec3(5.5, -59.95, -5.5), net.minecraft.core.Direction.UP,
+                        new BlockPos(5, -60, -6), false)));
+        check("the power lasts while the game is stopped", blockAt(new BlockPos(5, -60, -6)).contains("power=15"), blockAt(new BlockPos(5, -60, -6)));
     }
 
     private void checkProbeAfterReload() {
-        check("dust isn't left lit when the world is closed during the tick", dustAt(452).contains("redstone_wire")
-                && dustAt(452).contains("power=0"), dustAt(452));
+        check("dust isn't left lit when the world is closed during the tick", blockAt(new BlockPos(5, -60, -6)).contains("redstone_wire")
+                && blockAt(new BlockPos(5, -60, -6)).contains("power=0"), blockAt(new BlockPos(5, -60, -6)));
     }
 
     // ---- what stands on, hangs from, is mined in or happens to a shared space --------------------
