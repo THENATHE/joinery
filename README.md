@@ -76,10 +76,10 @@ Without a key held or switched on, clicks place blocks as they always have.
   corners to the next one, down to the floor and over the top of the block, also where the game's own dust lies there,
   and powers the block it lies on and what it runs into. It needs a whole, sturdy face, as dust does on the floor. A
   world rule, "Redstone on walls", is on by default; it needs "Redstone" as well.
-- **Redstone over edges.** A second world rule, "Redstone runs over edges", is off by default because it joins lines
-  that are already built. With it on, small lines also run up and down whole blocks as full-size dust does. Dust is
-  drawn without a break up towers of slabs and other steps the game leaves bare, and a small line runs over to the
-  middle where it meets full-size dust.
+- **Redstone over edges.** Dust is drawn without a break up towers of slabs and other steps the game leaves bare, and
+  a small line is drawn over to the middle where it meets full-size dust. That is looks only, a setting of your own
+  ("Draw redstone over edges", on by default). A world rule, "Redstone joins over edges", lets small lines also run
+  up and down whole blocks as full-size dust does. It is off by default because it joins lines that are already built.
 - **Small observers.** With small redstone, an observer goes in at an eighth of a space. It watches the eighth in front
   of it, be that a block or a single piece, and gives its pulse out of its back to small lines, full-size dust or
   whatever is there. It goes by "Redstone", like the small repeater.

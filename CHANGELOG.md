@@ -9,7 +9,8 @@
 - A world rule, "Redstone probe". Off, the recipe gives nothing and the item does nothing. It needs "Redstone" as well.
 - Walls and ceilings are shared in quarters like the floor: several torches, buttons, levers, end rods or hanging lanterns to one, beside whatever else is in the space. Ladders share a space too, and are climbed there.
 - Redstone on walls: dust of either size and small repeaters and comparators go on walls and ceilings. Lines run on around corners, to the floor and over the top of the block. A world rule, on by default.
-- Redstone over edges: small lines run up and down whole blocks, and redstone is drawn without a break up slab towers and other steps. A world rule, off by default.
+- Redstone is drawn without a break up slab towers and other steps, and a small line is drawn over to full-size dust it meets. Looks only; a setting of your own, "Draw redstone over edges", on by default.
+- Small lines can run up and down whole blocks. A world rule, "Redstone joins over edges", off by default because it joins lines that are already built near each other.
 - Small observers, with small redstone: an eighth of a space, watching a block or a single piece in front.
 - Torches, candles and other pieces that sparkle or smoke do so where they stand, also beside dust.
 - Fixed: the game could crash while drawing small lines that were being changed at that moment.

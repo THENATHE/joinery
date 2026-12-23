@@ -2661,6 +2661,10 @@ public final class JoineryQa implements FabricClientGameTest {
         check("mining a carpet under a bed's foot leaves the whole bed", dustAt(322).contains("part=foot")
                 && blockAt(new BlockPos(322, -60, 4)).contains("part=head") && piecesAt(space(322)).size() == 1,
                 piecesAt(space(322)) + blockAt(new BlockPos(322, -60, 4)));
+        // Counted now: the next carpet is put into the hand, over one that was picked up meanwhile.
+        List<String> fromBed = droppedNear(323);
+        command("kill @e[type=item]");
+        command("clear @a");
 
         stand(324.5, -60, 1.2, 0, 30);
         command("setblock 324 -60 3 oak_door[half=lower,facing=north]");
@@ -2668,7 +2672,9 @@ public final class JoineryQa implements FabricClientGameTest {
         placeCarpetAndMineIt(324, 0.3, -60, 3.15);
         check("mining a carpet beside a door leaves the whole door", dustAt(324).contains("half=lower") && topOf(324).contains("half=upper")
                 && piecesAt(space(324)).size() == 1, piecesAt(space(324)) + topOf(324));
-        check("and nothing of either has dropped", droppedNear(323).equals(List.of("red_carpet", "red_carpet")), droppedNear(323));
+        List<String> fromDoor = droppedNear(323);
+        check("and nothing of either has dropped", fromBed.equals(List.of("red_carpet")) && fromDoor.equals(List.of("red_carpet")),
+                fromBed + " " + fromDoor);
     }
 
     private void placeCarpetAndMineIt(int x, double dx, double y, double z) {

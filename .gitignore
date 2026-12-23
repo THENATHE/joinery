@@ -6,3 +6,4 @@ qa/runs/
 qa/servers/
 qa/fixtures/*/
 __pycache__/
+qa/local/
