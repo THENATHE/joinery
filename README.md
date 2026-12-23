@@ -60,7 +60,9 @@ Without a key held or switched on, clicks place blocks as they always have.
   does. Small repeaters take their delay from clicking and can be locked from the side, and lock a full-size repeater
   beside them; small comparators compare, subtract and read a container or an item frame behind them. A repeater or
   comparator that is waiting when the world is closed goes on from there. Water washes small redstone
-  away. One setting switches between small and full size.
+  away. One setting switches between small and full size. A network of small lines is settled in one go, the way
+  Alternate Current does it for the game's dust, so long small lines and clocks cost the server less than the game's
+  own dust does without that mod.
 - **Redstone probe.** Flint, a gold ingot and redstone dust, in any arrangement as for flint and steel. It never wears
   out.
   - *Right click* gives a spot one redstone tick of power at strength 15. Dust, a repeater, a comparator or a redstone
