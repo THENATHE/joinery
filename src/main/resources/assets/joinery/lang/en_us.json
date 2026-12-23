@@ -129,7 +129,7 @@
     "joinery.setting.wall_redstone": "Redstone on walls",
     "joinery.setting.wall_redstone.description": "Lets redstone dust of either size, and small repeaters and comparators, be placed on walls and ceilings with shared placing on. Needs redstone in shared spaces. Ones already built stay and go on working when this is off.",
     "joinery.setting.flowing_redstone": "Redstone runs over edges",
-    "joinery.setting.flowing_redstone.description": "Joins small lines over the edge of a whole block, draws redstone running up and down every step it is joined over, such as in a tower of slabs, and lets small observers be placed. Lines that are already built near each other may join when this is turned on.",
+    "joinery.setting.flowing_redstone.description": "Joins small lines over the edge of a whole block, draws redstone running up and down every step it is joined over, such as in a tower of slabs. Lines that are already built near each other may join when this is turned on.",
     "joinery.setting.off_grid_mounts": "Frames and paintings off the grid",
     "joinery.setting.off_grid_mounts.description": "Lets players hang item frames and paintings anywhere on a surface, and paintings on floors and ceilings. Ones already hung stay up when this is off.",
     "item.joinery.redstone_probe": "Redstone Probe",

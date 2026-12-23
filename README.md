@@ -73,9 +73,10 @@ Without a key held or switched on, clicks place blocks as they always have.
 - **Redstone over edges.** A second world rule, "Redstone runs over edges", is off by default because it joins lines
   that are already built. With it on, small lines also run up and down whole blocks as full-size dust does. Dust is
   drawn without a break up towers of slabs and other steps the game leaves bare, and a small line runs over to the
-  middle where it meets full-size dust. It also allows small observers. One takes an eighth of a space, watches the
-  eighth in front of it, be that a block or a single piece, and gives its pulse out of its back to small lines,
-  full-size dust or whatever is there.
+  middle where it meets full-size dust.
+- **Small observers.** With small redstone, an observer goes in at an eighth of a space. It watches the eighth in front
+  of it, be that a block or a single piece, and gives its pulse out of its back to small lines, full-size dust or
+  whatever is there. It goes by "Redstone in shared spaces", like the small repeater.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also

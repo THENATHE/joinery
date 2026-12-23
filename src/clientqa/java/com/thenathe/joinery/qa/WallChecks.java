@@ -431,7 +431,7 @@ final class WallChecks {
         flowing(false);
         qa.stand(58.5, -60, ROW - 1.8, 0, 30);
         qa.placeOn("minecraft:observer", 58.25, -60, ROW + 0.25);
-        qa.check("no small observer while the rule is off", qa.smallAt(space(58)).isEmpty(), qa.piecesAt(space(58)));
+        qa.check("a small observer goes in without the edges rule", !qa.smallAt(space(58)).isEmpty(), qa.piecesAt(space(58)));
         qa.check("lines part again when the rule goes", qa.strengths(space(36).above()).equals(List.of(0, 0)), qa.strengths(space(36).above()));
         qa.command("setblock 58 -60 -37 air");
     }

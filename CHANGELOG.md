@@ -10,7 +10,7 @@
 - Walls and ceilings are shared in quarters like the floor: several torches, buttons, levers, end rods or hanging lanterns to one, beside whatever else is in the space. Ladders share a space too, and are climbed there.
 - Redstone on walls: dust of either size and small repeaters and comparators go on walls and ceilings. Lines run on around corners, to the floor and over the top of the block. A world rule, on by default.
 - Redstone over edges: small lines run up and down whole blocks, and redstone is drawn without a break up slab towers and other steps. A world rule, off by default.
-- Small observers, with that rule on: an eighth of a space, watching a block or a single piece in front.
+- Small observers, with small redstone: an eighth of a space, watching a block or a single piece in front.
 - Torches, candles and other pieces that sparkle or smoke do so where they stand, also beside dust.
 - Fixed: dust on a slab drew its strip up to the next block too high.
 

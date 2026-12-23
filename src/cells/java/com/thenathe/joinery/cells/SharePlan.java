@@ -54,7 +54,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
         }
         BlockState held = item.getBlock().defaultBlockState();
         // Dust, repeaters and comparators go into a quarter at half size when the player asks for that.
-        boolean mini = smallRedstone && Mini.canBeMini(held) && (!isObserver(held) || ServerSettings.in(level).flowingRedstone);
+        boolean mini = smallRedstone && Mini.canBeMini(held);
         if (!mini && !Sharing.canShare(held) && !Sharing.mustBeHost(held) && !Sharing.isTorch(held)
                 || Sharing.isRedstone(held) && !ServerSettings.in(level).redstonePieces) {
             return null;
