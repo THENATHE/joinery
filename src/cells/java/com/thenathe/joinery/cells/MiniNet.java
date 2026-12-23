@@ -40,11 +40,11 @@ final class MiniNet {
             for (int index = 0; index < cell.parts().size(); index++) {
                 Piece piece = cell.parts().get(index);
                 if (Mini.isWire(piece) || Mini.isDiode(piece)) {
-                    nodes.add(new Node(Spot.of(pos, piece), this, index));
+                    nodes.add(new Node(Spot.of(pos, piece), this, index, Mini.isWire(piece)));
                 }
             }
             if (cell.hasHostInQuarter()) {
-                nodes.add(new Node(cell.hostSpot(pos), this, Node.HOST));
+                nodes.add(new Node(cell.hostSpot(pos), this, Node.HOST, false));
             }
         }
     }
@@ -85,14 +85,17 @@ final class MiniNet {
         final Spot spot;
         private final Space space;
         private final int index;
+        /** For a part of its cell: whether that is a line. What the block in the world is, is looked at each time. */
+        private final boolean wire;
         private final Links[] links = new Links[Direction.values().length];
         /** The lines among all connections, or null when that isn't known or depends on more than the pieces. */
         private List<Node> lines;
 
-        private Node(Spot spot, Space space, int index) {
+        private Node(Spot spot, Space space, int index, boolean wire) {
             this.spot = spot;
             this.space = space;
             this.index = index;
+            this.wire = wire;
         }
 
         BlockPos pos() {
@@ -109,11 +112,11 @@ final class MiniNet {
         }
 
         boolean isWire(View view) {
-            return Mini.isWire(piece(view));
+            return index == HOST ? Mini.isWire(piece(view)) : wire;
         }
 
         boolean isDiode(View view) {
-            return Mini.isDiode(piece(view));
+            return index == HOST ? Mini.isDiode(piece(view)) : !wire;
         }
 
         private void forget() {
@@ -152,8 +155,19 @@ final class MiniNet {
         return lines;
     }
 
+    /** The line, repeater or comparator at a spot, or null when there is none among the parts of the space. */
+    Piece pieceAt(Spot spot) {
+        Node node = find(spot);
+        return node == null || node.index == Node.HOST ? null : node.space.cell.parts().get(node.index);
+    }
+
     /** The node at a spot. Where nothing lies, one that isn't remembered, for what a piece there would be joined to. */
     Node at(Spot spot) {
+        Node node = find(spot);
+        return node == null ? new Node(spot, null, Node.HOST, false) : node;
+    }
+
+    private Node find(Spot spot) {
         Space space = space(spot.pos());
         if (space != null) {
             for (Node node : space.nodes) {
@@ -162,7 +176,7 @@ final class MiniNet {
                 }
             }
         }
-        return new Node(spot, space, Node.HOST);
+        return null;
     }
 
     /** What {@link MiniLinks#joints} answers. */

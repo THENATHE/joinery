@@ -83,10 +83,10 @@ final class MiniPower {
      * keep each other lit for ever. Full-size dust itself is counted by {@link #fromDust}.
      */
     private static int fromBlock(ServerLevel level, BlockPos pos, Direction towards, ThroughBlocks throughBlocks) {
-        if (!level.isLoaded(pos)) {
+        BlockState state = CellLevel.loadedBlock(level, pos);
+        if (state == null) {
             return 0;
         }
-        BlockState state = level.getBlockState(pos);
         if (state.getBlock() instanceof RedstoneWireBlock) {
             // A lever or torch may share the dust's space.
             return CellSignals.ofParts(level, pos, towards, false);
@@ -123,7 +123,7 @@ final class MiniPower {
     }
 
     private static int fromDust(ServerLevel level, BlockPos beside, boolean standingAlone, Map<BlockPos, Integer> known) {
-        BlockState state = level.isLoaded(beside) ? level.getBlockState(beside) : null;
+        BlockState state = CellLevel.loadedBlock(level, beside);
         if (state == null || !(state.getBlock() instanceof RedstoneWireBlock) || state.getValue(RedstoneWireBlock.POWER) == 0) {
             return 0;
         }
@@ -193,10 +193,10 @@ final class MiniPower {
         int power = 0;
         for (Direction side : Direction.values()) {
             BlockPos pos = block.relative(side);
-            if (!level.isLoaded(pos)) {
+            BlockState state = CellLevel.loadedBlock(level, pos);
+            if (state == null) {
                 continue;
             }
-            BlockState state = level.getBlockState(pos);
             if (state.getBlock() instanceof RedstoneWireBlock) {
                 power = Math.max(power, CellSignals.ofParts(level, pos, side, true));
             } else if (Mini.isPort(state)) {

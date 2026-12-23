@@ -223,7 +223,7 @@ public final class MiniRedstone {
             BlockPos beside = pos.relative(side);
             for (int up = -1; up <= 1; up++) {
                 BlockPos at = beside.above(up);
-                BlockState state = level.isLoaded(at) ? level.getBlockState(at) : null;
+                BlockState state = CellLevel.loadedBlock(level, at);
                 boolean dust = state != null && state.getBlock() instanceof RedstoneWireBlock;
                 strengths = strengths << 4 | (dust ? state.getValue(RedstoneWireBlock.POWER) : 0);
             }

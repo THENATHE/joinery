@@ -66,6 +66,10 @@ public final class MiniLinks {
 
                 @Override
                 public BlockState block(BlockPos pos) {
+                    if (isServersOwn()) {
+                        BlockState state = CellLevel.loadedBlock((ServerLevel) level, pos);
+                        return state == null ? Blocks.AIR.defaultBlockState() : state;
+                    }
                     // Asking a level for a block outside what is loaded would load it; a line must never do that.
                     return level instanceof Level loaded && !loaded.isLoaded(pos) ? Blocks.AIR.defaultBlockState()
                             : level.getBlockState(pos);
@@ -83,7 +87,12 @@ public final class MiniLinks {
 
                 @Override
                 public MiniNet net() {
-                    return level instanceof ServerLevel server && server.getServer().isSameThread() ? CellLevel.of(level).net() : null;
+                    return isServersOwn() ? CellLevel.of(level).net() : null;
+                }
+
+                /** Whether the server's thread asks about a level of its own, and not a chunk that is being drawn or the like. */
+                private boolean isServersOwn() {
+                    return level instanceof ServerLevel server && server.getServer().isSameThread();
                 }
             };
         }
@@ -120,6 +129,11 @@ public final class MiniLinks {
 
     /** The piece of Joinery's own redstone lying at a spot, or null. */
     public static Piece at(View view, Spot spot) {
+        MiniNet net = view.net();
+        Piece remembered = net == null ? null : net.pieceAt(spot);
+        if (remembered != null) {
+            return remembered;
+        }
         Cell cell = view.cell(spot.pos());
         if (cell == null) {
             return null;
