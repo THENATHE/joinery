@@ -3,8 +3,15 @@ package com.thenathe.joinery.cells;
 import com.thenathe.joinery.shapes.BuildRights;
 import com.thenathe.joinery.shapes.Shapes;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -40,6 +47,18 @@ public final class CellNetworking {
 
         @Override
         public Type<Update> type() {
+            return TYPE;
+        }
+    }
+
+    /** All spaces of a chunk in which a strength or a switch changed during a tick. */
+    public record Switched(List<Update> spaces) implements CustomPacketPayload {
+        public static final Type<Switched> TYPE = new Type<>(Shapes.id("switched"));
+        static final StreamCodec<RegistryFriendlyByteBuf, Switched> CODEC = StreamCodec.composite(
+                Update.CODEC.apply(ByteBufCodecs.list()), Switched::spaces, Switched::new);
+
+        @Override
+        public Type<Switched> type() {
             return TYPE;
         }
     }
@@ -103,7 +122,16 @@ public final class CellNetworking {
         }
     }
 
+    /**
+     * The spaces that go out as {@link Switched} when the tick ends, by their chunks. A pulse running through small redstone changes
+     * many of them at once, and some more than once.
+     */
+    private static final Map<ServerLevel, Map<ChunkPos, Set<BlockPos>>> SWITCHED = new HashMap<>();
+
     static void register() {
+        ServerTickEvents.END_SERVER_TICK.register(server -> sendSwitched());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> SWITCHED.clear());
+        PayloadTypeRegistry.clientboundPlay().registerLarge(Switched.TYPE, Switched.CODEC, MAX_CHUNK_BYTES);
         PayloadTypeRegistry.clientboundPlay().register(Mining.TYPE, Mining.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Update.TYPE, Update.CODEC);
         PayloadTypeRegistry.clientboundPlay().registerLarge(ChunkCells.TYPE, ChunkCells.CODEC, MAX_CHUNK_BYTES);
@@ -155,6 +183,36 @@ public final class CellNetworking {
         }
     }
 
+    /** A strength or a switch in a space changed, and nothing else. */
+    static void switched(ServerLevel level, BlockPos pos) {
+        SWITCHED.computeIfAbsent(level, key -> new HashMap<>()).computeIfAbsent(ChunkPos.containing(pos), key -> new LinkedHashSet<>())
+                .add(pos.immutable());
+    }
+
+    private static void sendSwitched() {
+        SWITCHED.forEach((level, chunks) -> chunks.forEach((chunk, positions) -> {
+            Collection<ServerPlayer> players = PlayerLookup.tracking(level, chunk);
+            List<Update> updates = new ArrayList<>(positions.size());
+            for (BlockPos pos : positions) {
+                Cell cell = CellLevel.of(level).get(pos);
+                if (cell != null) {
+                    updates.add(new Update(pos, level.getBlockState(pos), Optional.of(cell)));
+                }
+            }
+            Switched switched = new Switched(updates);
+            for (ServerPlayer player : players) {
+                if (ServerPlayNetworking.canSend(player, Switched.TYPE)) {
+                    ServerPlayNetworking.send(player, switched);
+                } else {
+                    // A client with an older version takes them one by one.
+                    updates.forEach(update -> ServerPlayNetworking.send(player, update));
+                }
+            }
+        }));
+        SWITCHED.clear();
+    }
+
+    /** A space got other pieces. This goes out at once, ahead of what the game itself sends about the block there. */
     static void sendUpdate(ServerLevel level, BlockPos pos, BlockState host, Cell cell) {
         Update update = new Update(pos.immutable(), host, Optional.ofNullable(cell));
         for (ServerPlayer player : PlayerLookup.tracking(level, pos)) {

@@ -187,7 +187,7 @@ public final class CellChanges {
         store.put(pos.asLong(), changed);
         MiniObservers.compare(level, pos, before);
         CellStorage.save(level, pos);
-        CellNetworking.sendUpdate(level, pos, hostState, changed);
+        CellNetworking.switched(level, pos);
     }
 
     /** Passes a scheduled tick on to the piece it was meant for. Returns false when it is the host's own. */
