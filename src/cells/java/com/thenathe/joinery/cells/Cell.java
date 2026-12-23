@@ -111,6 +111,21 @@ public final class Cell {
         return new Piece(state, hostX, hostY, hostZ);
     }
 
+    /** True when the block in the world stands in a quarter, as a small piece does while it is being mined. */
+    boolean hasHostInQuarter() {
+        return hostX != 0 && hostZ != 0;
+    }
+
+    /** Where the host lies if it is a small piece, which on a wall or ceiling never is the block in the world. */
+    Spot hostSpot(BlockPos pos) {
+        return new Spot(pos.immutable(), hostX, hostY, hostZ);
+    }
+
+    /** Whether the host of another cell is moved just as far. */
+    boolean hasHostWhere(Cell other) {
+        return hostX == other.hostX && hostY == other.hostY && hostZ == other.hostZ;
+    }
+
     /** The host first, then the parts. */
     public List<Piece> pieces(BlockState hostState) {
         List<Piece> pieces = new ArrayList<>(parts.size() + 1);

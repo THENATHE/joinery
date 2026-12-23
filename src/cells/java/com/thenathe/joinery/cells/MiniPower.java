@@ -1,5 +1,6 @@
 package com.thenathe.joinery.cells;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -24,30 +25,54 @@ final class MiniPower {
 
     private MiniPower() {}
 
+    /**
+     * What solid blocks pass on, for as long as the world stays as it is. The lines of one space ask this of the same
+     * block below them, and it means looking at all that is around that block.
+     */
+    static final class ThroughBlocks {
+        private final ServerLevel level;
+        private final Long2IntOpenHashMap known = new Long2IntOpenHashMap(4);
+
+        ThroughBlocks(ServerLevel level) {
+            this.level = level;
+            known.defaultReturnValue(-1);
+        }
+
+        private int into(BlockPos block) {
+            long key = block.asLong();
+            int power = known.get(key);
+            if (power < 0) {
+                power = strongPowerInto(level, block);
+                known.put(key, power);
+            }
+            return power;
+        }
+    }
+
     /** Power, zero to fifteen, a line gets from outside its network, apart from full-size dust. */
-    static int intoLine(ServerLevel level, Spot line) {
+    static int intoLine(ServerLevel level, MiniNet.Node node, ThroughBlocks throughBlocks) {
+        Spot line = node.spot;
         if (Pulses.powers(level, line)) {
             return 15;
         }
         BlockPos pos = line.pos();
         MiniLinks.View view = MiniLinks.View.of(level);
+        MiniNet net = CellLevel.of(level).net();
         int power = Math.max(fromSwitches(level, line), MiniObservers.intoLine(level, line));
+        // Fifteen is the most there is, so whatever else is around makes no difference then.
         for (Direction side : line.sides()) {
-            for (Joint joint : MiniLinks.joints(view, line, side)) {
-                Piece piece = MiniLinks.at(view, joint.spot());
-                if (Mini.isDiode(piece) && Mini.output(piece) == joint.at()) {
-                    power = Math.max(power, Mini.outputPower(piece));
-                }
+            if (power < 15) {
+                power = Math.max(power, net.fromDiodes(view, node, side));
             }
-            if (line.isAtBorder(side)) {
-                power = Math.max(power, fromBlock(level, pos.relative(side), side));
+            if (power < 15 && line.isAtBorder(side)) {
+                power = Math.max(power, fromBlock(level, pos.relative(side), side, throughBlocks));
             }
         }
-        if (line.on() == Direction.DOWN) {
-            power = Math.max(power, fromBlock(level, pos.above(), Direction.UP));
+        if (power < 15 && line.on() == Direction.DOWN) {
+            power = Math.max(power, fromBlock(level, pos.above(), Direction.UP, throughBlocks));
         }
-        if (line.liesOnNeighbour()) {
-            power = Math.max(power, fromBlock(level, pos.relative(line.on()), line.on()));
+        if (power < 15 && line.liesOnNeighbour()) {
+            power = Math.max(power, fromBlock(level, pos.relative(line.on()), line.on(), throughBlocks));
         }
         return power;
     }
@@ -57,7 +82,7 @@ final class MiniPower {
      * on what powers it, but not what dust gave it: otherwise a line and the dust on the other side of a block would
      * keep each other lit for ever. Full-size dust itself is counted by {@link #fromDust}.
      */
-    private static int fromBlock(ServerLevel level, BlockPos pos, Direction towards) {
+    private static int fromBlock(ServerLevel level, BlockPos pos, Direction towards, ThroughBlocks throughBlocks) {
         if (!level.isLoaded(pos)) {
             return 0;
         }
@@ -71,7 +96,7 @@ final class MiniPower {
             return CellSignals.ofParts(level, pos, towards, false);
         }
         if (state.isRedstoneConductor(level, pos)) {
-            return strongPowerInto(level, pos);
+            return throughBlocks.into(pos);
         }
         return state.getSignal(level, pos, towards);
     }
@@ -84,24 +109,25 @@ final class MiniPower {
         MiniLinks.View view = MiniLinks.View.of(level);
         int power = 0;
         for (Direction side : line.sides()) {
-            List<BlockPos> joined = new ArrayList<>(MiniLinks.dustOverTheEdge(view, line, side).stream().map(Spot::pos).toList());
-            if (line.on() == Direction.DOWN && line.isAtBorder(side)) {
-                joined.add(line.pos().relative(side));
+            if (!line.isAtBorder(side)) {
+                continue;
             }
-            for (BlockPos beside : joined) {
-                if (!level.isLoaded(beside)) {
-                    continue;
-                }
-                BlockState state = level.getBlockState(beside);
-                if (!(state.getBlock() instanceof RedstoneWireBlock) || state.getValue(RedstoneWireBlock.POWER) == 0) {
-                    continue;
-                }
-                int dust = standingAlone ? known.computeIfAbsent(beside, pos -> dustWithoutLines(level, pos))
-                        : state.getValue(RedstoneWireBlock.POWER);
-                power = Math.max(power, dust - 1);
+            for (Spot over : MiniLinks.dustOverTheEdge(view, line, side)) {
+                power = Math.max(power, fromDust(level, over.pos(), standingAlone, known));
+            }
+            if (line.on() == Direction.DOWN) {
+                power = Math.max(power, fromDust(level, line.pos().relative(side), standingAlone, known));
             }
         }
         return power;
+    }
+
+    private static int fromDust(ServerLevel level, BlockPos beside, boolean standingAlone, Map<BlockPos, Integer> known) {
+        BlockState state = level.isLoaded(beside) ? level.getBlockState(beside) : null;
+        if (state == null || !(state.getBlock() instanceof RedstoneWireBlock) || state.getValue(RedstoneWireBlock.POWER) == 0) {
+            return 0;
+        }
+        return (standingAlone ? known.computeIfAbsent(beside, pos -> dustWithoutLines(level, pos)) : state.getValue(RedstoneWireBlock.POWER)) - 1;
     }
 
     /**
@@ -192,17 +218,19 @@ final class MiniPower {
             return 15;
         }
         Cell cell = CellLevel.of(level).get(spot.pos());
-        for (Piece piece : cell.pieces(level.getBlockState(spot.pos()))) {
-            if (!Sharing.worksAsPiece(piece.state()) || !piece.state().getValue(BlockStateProperties.POWERED)) {
-                continue;
-            }
-            boolean near = spot.on() == Direction.DOWN ? spot.isWhole() || piece.dx() != -spot.dx() || piece.dz() != -spot.dz()
-                    : touches(cell, spot, piece);
-            if (near) {
+        for (Piece piece : cell.parts()) {
+            if (isSwitchedOnNear(cell, spot, piece)) {
                 return 15;
             }
         }
-        return 0;
+        return isSwitchedOnNear(cell, spot, cell.host(level.getBlockState(spot.pos()))) ? 15 : 0;
+    }
+
+    private static boolean isSwitchedOnNear(Cell cell, Spot spot, Piece piece) {
+        if (!Sharing.worksAsPiece(piece.state()) || !piece.state().getValue(BlockStateProperties.POWERED)) {
+            return false;
+        }
+        return spot.on() == Direction.DOWN ? spot.isWhole() || piece.dx() != -spot.dx() || piece.dz() != -spot.dz() : touches(cell, spot, piece);
     }
 
     private static boolean touches(Cell cell, Spot spot, Piece piece) {

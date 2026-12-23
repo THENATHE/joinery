@@ -28,6 +28,7 @@ public final class CellStore {
     private final NearIndex lines = new NearIndex();
     private final NearIndex observers = new NearIndex();
     private final Set<Long> torches = ConcurrentHashMap.newKeySet();
+    private final MiniNet net = new MiniNet(this);
     /** Where this mod itself is changing a host block, so the change isn't taken for someone else's. */
     long changing = NOWHERE;
 
@@ -47,7 +48,9 @@ public final class CellStore {
     /** Stores a cell, or forgets the position when the cell is null or plain. */
     public void put(long pos, Cell cell) {
         if (cell == null || cell.isPlain()) {
-            cells.remove(pos);
+            if (cells.remove(pos) != null) {
+                net.changed(pos);
+            }
             byChunk.set(pos, false);
             aging.remove(pos);
             copper.set(pos, false);
@@ -60,8 +63,10 @@ public final class CellStore {
         Cell before = cells.put(pos, cell);
         if (before != null && hasSameBlocks(before, cell)) {
             // Only a strength or a switch has changed, and the lists below don't go by those.
+            net.switched(pos, cell);
             return;
         }
+        net.changed(pos);
         byChunk.set(pos, true);
         copper.set(pos, cell.parts().stream().anyMatch(CopperParts::isCopper));
         signals.set(pos, cell.parts().stream().anyMatch(part -> part.state().isSignalSource() && !Mini.is(part)));
@@ -75,13 +80,14 @@ public final class CellStore {
 
     private static boolean hasSameBlocks(Cell one, Cell other) {
         List<Piece> pieces = one.parts();
-        if (pieces.size() != other.parts().size()) {
+        if (pieces.size() != other.parts().size() || !one.hasHostWhere(other)) {
             return false;
         }
         for (int index = 0; index < pieces.size(); index++) {
             Piece piece = pieces.get(index);
             Piece same = other.parts().get(index);
-            if (piece.state().getBlock() != same.state().getBlock() || piece.dx() != same.dx() || piece.dz() != same.dz() || piece.on() != same.on()) {
+            if (piece.state().getBlock() != same.state().getBlock() || piece.dx() != same.dx() || piece.dy() != same.dy() || piece.dz() != same.dz()
+                    || piece.on() != same.on()) {
                 return false;
             }
         }
@@ -124,6 +130,11 @@ public final class CellStore {
     /** True when a small observer may see a change at this place, or give its pulse to it. */
     boolean mayHaveObserversNear(BlockPos pos) {
         return observers.mayHaveNear(pos, 1);
+    }
+
+    /** What the small redstone here is joined to. */
+    MiniNet net() {
+        return net;
     }
 
     /** The chunks with a shared space in them. */

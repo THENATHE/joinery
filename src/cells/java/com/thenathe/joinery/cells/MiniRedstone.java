@@ -1,6 +1,7 @@
 package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.cells.MiniDiodes.RepeaterStep;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -342,12 +343,7 @@ public final class MiniRedstone {
         if (RedstoneRule.rests(level)) {
             return;
         }
-        List<Spot> lines = new ArrayList<>();
-        for (Piece piece : cell.parts()) {
-            if (Mini.isWire(piece)) {
-                lines.add(Spot.of(pos, piece));
-            }
-        }
+        List<MiniNet.Node> lines = CellLevel.of(level).net().linesIn(MiniLinks.View.of(level), pos);
         if (!lines.isEmpty()) {
             long dust = dustAround(level, pos);
             boolean onlyLines = cell.parts().stream().noneMatch(Mini::isDiode);
@@ -366,10 +362,10 @@ public final class MiniRedstone {
     }
 
     /** Returns true when the lines were in order already. */
-    private static boolean settleLines(ServerLevel level, List<Spot> starts) {
+    private static boolean settleLines(ServerLevel level, List<MiniNet.Node> starts) {
         MiniLinks.View view = MiniLinks.View.of(level);
-        Lines lines = new Lines(level, view, false);
-        Map<Spot, Integer> changes = WirePass.settle(lines, starts, Mini.MOST);
+        Lines lines = new Lines(level, view);
+        Map<MiniNet.Node, Integer> changes = WirePass.settle(lines, starts, Mini.MOST);
         if (changes.isEmpty()) {
             return true;
         }
@@ -378,53 +374,64 @@ public final class MiniRedstone {
         if (falls && lines.drawsFromDust) {
             // A network that loses strength may only be held up by full-size dust that it lights itself. It is let
             // down to what it has without such dust, and looked at once more when the dust has had its turn.
-            changes = WirePass.settle(new Lines(level, view, true), starts, Mini.MOST);
+            lines.dustStandingAlone = true;
+            changes = WirePass.settle(lines, starts, Mini.MOST);
             starts.forEach(start -> state(level).lowered.add(start.pos()));
             changes.keySet().forEach(line -> state(level).lowered.add(line.pos()));
         }
 
         // Each space is written once, whatever number of its lines changed.
-        Map<BlockPos, Map<Piece, Piece>> bySpace = new LinkedHashMap<>();
+        Map<BlockPos, List<Piece>> bySpace = new LinkedHashMap<>();
         Set<BlockPos> givesAnotherPower = new LinkedHashSet<>();
         changes.forEach((line, strength) -> {
-            Piece before = MiniLinks.at(view, line);
+            Piece before = line.piece(view);
             Piece after = Mini.wire(before, strength);
-            bySpace.computeIfAbsent(line.pos(), key -> new LinkedHashMap<>()).put(before, after);
+            List<Piece> parts = bySpace.computeIfAbsent(line.pos(), pos -> new ArrayList<>(CellLevel.of(level).get(pos).parts()));
+            if (line.index() >= 0) {
+                parts.set(line.index(), after);
+            }
             if (Mini.power(before) != Mini.power(after)) {
                 givesAnotherPower.add(line.pos());
             }
         });
-        bySpace.forEach((pos, swaps) -> CellChanges.swapParts(level, pos, swaps));
+        List<Spot> changed = changes.keySet().stream().map(line -> line.spot).toList();
+        bySpace.forEach((pos, parts) -> CellChanges.switchParts(level, pos, parts));
 
-        // Each block around the network is told once. The network's own spaces need no telling.
-        Set<BlockPos> toTell = new LinkedHashSet<>();
+        // Each block around the network is told once. The network's own spaces need no telling, and air doesn't listen.
+        LongLinkedOpenHashSet toTell = new LongLinkedOpenHashSet();
         for (BlockPos pos : givesAnotherPower) {
             for (Direction side : Direction.values()) {
                 BlockPos beside = pos.relative(side);
-                toTell.add(beside);
+                toTell.add(beside.asLong());
                 boolean powersUpwards = side != Direction.UP || hasLinesOffTheFloor(level, pos);
                 if (powersUpwards && level.getBlockState(beside).isRedstoneConductor(level, beside)) {
                     for (Direction onward : Direction.values()) {
-                        toTell.add(beside.relative(onward));
+                        toTell.add(BlockPos.offset(beside.asLong(), onward));
                     }
                 }
             }
         }
-        for (Spot line : changes.keySet()) {
-            line.sides().forEach(side -> MiniLinks.dustOverTheEdge(view, line, side).forEach(dust -> toTell.add(dust.pos())));
+        for (Spot line : changed) {
+            for (Direction side : line.sides()) {
+                MiniLinks.dustOverTheEdge(view, line, side).forEach(dust -> toTell.add(dust.pos().asLong()));
+            }
         }
-        toTell.removeAll(bySpace.keySet());
-        toTell.removeIf(pos -> !level.isLoaded(pos));
-        toTell.forEach(pos -> level.neighborChanged(pos, Mini.port(), null));
+        bySpace.keySet().forEach(pos -> toTell.remove(pos.asLong()));
+        toTell.forEach(packed -> {
+            BlockPos pos = BlockPos.of(packed);
+            if (hears(level, pos)) {
+                level.neighborChanged(pos, Mini.port(), null);
+            }
+        });
 
         // A torch in one of them may be attached to a block that another line of the network powers.
         bySpace.keySet().forEach(pos -> SharedTorches.look(level, pos));
 
-        for (Spot line : changes.keySet()) {
+        for (Spot line : changed) {
             for (Direction side : line.sides()) {
-                for (Spot next : MiniLinks.beside(view, line, side)) {
-                    if (Mini.isDiode(MiniLinks.at(view, next))) {
-                        check(level, next);
+                for (Joint next : MiniLinks.joints(view, line, side)) {
+                    if (Mini.isDiode(MiniLinks.at(view, next.spot()))) {
+                        check(level, next.spot());
                     }
                 }
             }
@@ -432,56 +439,55 @@ public final class MiniRedstone {
         return false;
     }
 
+    private static boolean hears(ServerLevel level, BlockPos pos) {
+        return level.isLoaded(pos) && (!level.getBlockState(pos).isAir() || CellLevel.of(level).get(pos) != null);
+    }
+
     private static boolean hasLinesOffTheFloor(ServerLevel level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
         return cell != null && cell.parts().stream().anyMatch(piece -> Mini.isWire(piece) && piece.heldFrom() != Direction.DOWN);
     }
 
-    /** The small lines of a level as a network, with the power each gets from outside it. */
-    private static final class Lines implements WirePass.Net<Spot> {
+    /** The small lines of a level as a network, with the power each gets from outside it. For one look at a world that stands still. */
+    private static final class Lines implements WirePass.Net<MiniNet.Node> {
         private final ServerLevel level;
         private final MiniLinks.View view;
+        private final MiniNet net;
         private final Set<BlockPos> lowered;
-        private final boolean dustStandingAlone;
+        private final MiniPower.ThroughBlocks throughBlocks;
         private final Map<BlockPos, Integer> dustAlone = new HashMap<>();
+        boolean dustStandingAlone;
         boolean drawsFromDust;
 
-        Lines(ServerLevel level, MiniLinks.View view, boolean dustStandingAlone) {
+        Lines(ServerLevel level, MiniLinks.View view) {
             this.level = level;
             this.view = view;
-            this.dustStandingAlone = dustStandingAlone;
+            this.net = CellLevel.of(level).net();
             this.lowered = state(level).lowered;
+            this.throughBlocks = new MiniPower.ThroughBlocks(level);
         }
 
         @Override
-        public List<Spot> neighbours(Spot line) {
-            List<Spot> joined = new ArrayList<>(4);
-            for (Direction side : line.sides()) {
-                for (Spot next : MiniLinks.beside(view, line, side)) {
-                    if (Mini.isWire(MiniLinks.at(view, next))) {
-                        joined.add(next);
-                    }
-                }
-            }
-            return joined;
+        public List<MiniNet.Node> neighbours(MiniNet.Node line) {
+            return net.linesBeside(view, line);
         }
 
         @Override
-        public int strength(Spot line) {
-            return MiniLinks.at(view, line).data();
+        public int strength(MiniNet.Node line) {
+            return line.piece(view).data();
         }
 
         /** Two half steps for each block: one into a quarter, both into a line as long as a block. */
         @Override
-        public int cost(Spot line) {
-            return line.isWhole() ? 2 : 1;
+        public int cost(MiniNet.Node line) {
+            return line.spot.isWhole() ? 2 : 1;
         }
 
         @Override
-        public int outside(Spot line) {
-            int dust = MiniPower.fromDust(level, line, dustStandingAlone || lowered.contains(line.pos()), dustAlone);
+        public int outside(MiniNet.Node line) {
+            int dust = MiniPower.fromDust(level, line.spot, dustStandingAlone || lowered.contains(line.pos()), dustAlone);
             drawsFromDust |= dust > 0;
-            return 2 * Math.max(dust, MiniPower.intoLine(level, line));
+            return 2 * Math.max(dust, MiniPower.intoLine(level, line, throughBlocks));
         }
     }
 
@@ -559,7 +565,9 @@ public final class MiniRedstone {
     }
 
     private static void swap(ServerLevel level, Spot spot, Piece before, Piece after) {
-        CellChanges.swapParts(level, spot.pos(), Map.of(before, after));
+        List<Piece> parts = new ArrayList<>(CellLevel.of(level).get(spot.pos()).parts());
+        parts.replaceAll(part -> part.equals(before) ? after : part);
+        CellChanges.switchParts(level, spot.pos(), parts);
     }
 
     /** A repeater or comparator gives another signal: its own space hears of it, and what lies in front of it. */
