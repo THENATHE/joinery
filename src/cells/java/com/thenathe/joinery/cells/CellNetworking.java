@@ -192,6 +192,9 @@ public final class CellNetworking {
     private static void sendSwitched() {
         SWITCHED.forEach((level, chunks) -> chunks.forEach((chunk, positions) -> {
             Collection<ServerPlayer> players = PlayerLookup.tracking(level, chunk);
+            if (players.isEmpty()) {
+                return;
+            }
             List<Update> updates = new ArrayList<>(positions.size());
             for (BlockPos pos : positions) {
                 Cell cell = CellLevel.of(level).get(pos);
