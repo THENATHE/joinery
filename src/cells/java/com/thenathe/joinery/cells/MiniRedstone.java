@@ -36,10 +36,11 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * What quarter-size redstone does. The game's wiring never sees these pieces; this works out their power itself and
  * meets the rest of the world at the edges of each space, through the {@link PortBlock} that stands there.
  *
- * <p>Lines are settled a whole network at a time by {@link WirePass}, along the connections that {@link MiniNet} remembers. Around that, the saving ideas of Alternate
- * Current by Space Walker (MIT) are followed as well: a space is written once for all its lines, the lines of a
- * network are never told about each other, and every block around a changed network is told once, however many
- * changed lines it touches. Changes that arrive while a pass is running wait for it to finish, so nothing recurses.
+ * <p>Lines are settled a whole network at a time by {@link WirePass}, along the connections that {@link MiniNet}
+ * remembers. Around that, the saving ideas of Alternate Current by Space Walker (MIT) are followed as well: a space
+ * is written once for all its lines, the lines of a network are never told about each other, and every block around a
+ * changed network is told once, however many changed lines it touches. Changes that arrive while a pass is running
+ * wait for it to finish, so nothing recurses.
  */
 public final class MiniRedstone {
     private static final Map<ServerLevel, State> STATES = new WeakHashMap<>();
