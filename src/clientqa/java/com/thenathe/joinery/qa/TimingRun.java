@@ -8,6 +8,8 @@ import com.thenathe.joinery.cells.QaSpaces;
 import com.thenathe.joinery.config.ServerSettings;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -40,7 +42,7 @@ import net.minecraft.world.phys.Vec3;
  */
 final class TimingRun {
     private static final int WARM_UP_TICKS = 80;
-    private static final int TICKS = 240;
+    private static final int TICKS = Integer.getInteger("joinery.qa.ticks", 240);
     private static final int FLOOR = -61;
     private static final int GROUND = -60;
     private static final int EDGE = 48;
@@ -54,7 +56,13 @@ final class TimingRun {
     /** @param witness a place that has to change while the circuit is driven, or null for one that does nothing */
     private record Circuit(Consumer<ServerLevel> build, Drive drive, BlockPos witness) {}
 
-    private record Result(double mean, double p95, double worst, int states, double frameMean, double frameWorst) {}
+    /**
+     * Milliseconds a tick takes. The first three are the processor time of the server's thread, which other work on the
+     * machine hardly changes; {@code wall} is the time that went by.
+     */
+    private record Result(double mean, double p95, double worst, double wall, double wallWorst, int states, double frameMean, double frameWorst) {}
+
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
     private final JoineryQa qa;
     private final Map<String, Circuit> circuits = new LinkedHashMap<>();
@@ -63,7 +71,9 @@ final class TimingRun {
     private Circuit running;
     private int tick;
     private long started;
+    private long startedWall;
     private long[] times = new long[0];
+    private long[] wallTimes = new long[0];
     private final Set<String> witnessed = new HashSet<>();
 
     TimingRun(JoineryQa qa) {
@@ -100,7 +110,8 @@ final class TimingRun {
             var cell = CellLevel.of(level).get(running.witness());
             witnessed.add(level.getBlockState(running.witness()) + (cell == null ? "" : cell.parts().toString()));
         }
-        started = System.nanoTime();
+        startedWall = System.nanoTime();
+        started = THREADS.getCurrentThreadCpuTime();
         if (running != null) {
             running.drive().at(level, tick);
         }
@@ -108,13 +119,15 @@ final class TimingRun {
 
     private void endTick(ServerLevel level) {
         if (running != null && tick < times.length) {
-            times[tick++] = System.nanoTime() - started;
+            wallTimes[tick] = System.nanoTime() - startedWall;
+            times[tick++] = THREADS.getCurrentThreadCpuTime() - started;
         }
     }
 
     private void start(Circuit circuit, int ticks) {
         qa.game.getServer().runOnServer(server -> {
             times = new long[ticks];
+            wallTimes = new long[ticks];
             tick = 0;
             witnessed.clear();
             running = circuit;
@@ -150,12 +163,13 @@ final class TimingRun {
     private void record(String name, Circuit circuit, long[] frames) {
         double[] sorted = Arrays.stream(times).mapToDouble(time -> time / 1e6).sorted().toArray();
         double mean = Arrays.stream(sorted).average().orElse(0);
-        Result result = new Result(mean, sorted[(int) (sorted.length * 0.95)], sorted[sorted.length - 1], witnessed.size(),
+        Result result = new Result(mean, sorted[(int) (sorted.length * 0.95)], sorted[sorted.length - 1],
+                Arrays.stream(wallTimes).average().orElse(0) / 1e6, Arrays.stream(wallTimes).max().orElse(0) / 1e6, witnessed.size(),
                 Arrays.stream(frames).average().orElse(0) / 1e6, Arrays.stream(frames).max().orElse(0) / 1e6);
         results.put(name, result);
         qa.check("timing: " + name, circuit.witness() == null || witnessed.size() > 1, "never changed: " + witnessed);
-        System.out.printf("[timing] %-46s mean %.3f ms, p95 %.3f ms, worst %.3f ms, frame %.2f ms%n", name, result.mean, result.p95,
-                result.worst, result.frameMean);
+        System.out.printf("[timing] %-46s mean %.3f ms, p95 %.3f ms, worst %.3f ms, wall %.3f ms, frame %.2f ms%n", name, result.mean,
+                result.p95, result.worst, result.wall, result.frameMean);
     }
 
     private static void clear(ServerLevel level) {
@@ -452,7 +466,7 @@ final class TimingRun {
                 }
                 set(level, pos.above(heights[along]), DUST);
             }
-        }), switching(levers, 8), at(-28, 7)), "small, straight up and down", new Circuit(level -> levers.forEach(lever -> {
+        }), switching(levers, 8), at(-28, 7).above(2)), "small, straight up and down", new Circuit(level -> levers.forEach(lever -> {
             set(level, lever, LEVER);
             for (int first : new int[] {1, 5}) {
                 BlockPos wall = lever.south(first + 1);
