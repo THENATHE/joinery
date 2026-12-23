@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
@@ -46,6 +47,16 @@ public final class MiniLinks {
             return false;
         }
 
+        /** Whether a small observer may be in or beside a space. May say yes too often. */
+        default boolean mayHaveObserversNear(BlockPos pos) {
+            return true;
+        }
+
+        /** What is remembered of the connections in this level, or null where they have to be worked out. */
+        default MiniNet net() {
+            return null;
+        }
+
         static View of(BlockGetter level) {
             return new View() {
                 @Override
@@ -55,6 +66,10 @@ public final class MiniLinks {
 
                 @Override
                 public BlockState block(BlockPos pos) {
+                    if (isServersOwn()) {
+                        BlockState state = CellLevel.loadedBlock((ServerLevel) level, pos);
+                        return state == null ? Blocks.AIR.defaultBlockState() : state;
+                    }
                     // Asking a level for a block outside what is loaded would load it; a line must never do that.
                     return level instanceof Level loaded && !loaded.isLoaded(pos) ? Blocks.AIR.defaultBlockState()
                             : level.getBlockState(pos);
@@ -63,6 +78,21 @@ public final class MiniLinks {
                 @Override
                 public boolean flows() {
                     return level instanceof Level loaded && ServerSettings.in(loaded).joinsOverEdges();
+                }
+
+                @Override
+                public boolean mayHaveObserversNear(BlockPos pos) {
+                    return !(level instanceof CellLevel cells) || cells.joinery$cells().mayHaveObserversNear(pos);
+                }
+
+                @Override
+                public MiniNet net() {
+                    return isServersOwn() ? CellLevel.of(level).net() : null;
+                }
+
+                /** Whether the server's thread asks about a level of its own, and not a chunk that is being drawn or the like. */
+                private boolean isServersOwn() {
+                    return level instanceof ServerLevel server && server.getServer().isSameThread();
                 }
             };
         }
@@ -88,12 +118,22 @@ public final class MiniLinks {
                 public boolean flows() {
                     return view.flows();
                 }
+
+                @Override
+                public boolean mayHaveObserversNear(BlockPos pos) {
+                    return view.mayHaveObserversNear(pos);
+                }
             };
         }
     }
 
     /** The piece of Joinery's own redstone lying at a spot, or null. */
     public static Piece at(View view, Spot spot) {
+        MiniNet net = view.net();
+        Piece remembered = net == null ? null : net.pieceAt(spot);
+        if (remembered != null) {
+            return remembered;
+        }
         Cell cell = view.cell(spot.pos());
         if (cell == null) {
             return null;
@@ -109,11 +149,12 @@ public final class MiniLinks {
     }
 
     /**
-     * The side on which another spot meets this one, or null when the two aren't joined on the given side of this
-     * one. Two lines join where their edges lie together: straight on, over a step of at most {@code climb}
-     * sixteenths, into the corner of a floor and a wall or two walls, or around the edge of a block.
+     * The side on which another spot meets this one, or null when the two don't meet on the given side of this
+     * one. Two lines meet where their edges lie together: straight on, over a step of at most a block, into the corner
+     * of a floor and a wall or two walls, or around the edge of a block. Whether they are joined there also depends on
+     * {@link #isOverEdge} and {@link #passing}.
      */
-    private static Direction meets(Spot spot, Direction side, Spot other, int climb) {
+    static Direction meets(Spot spot, Direction side, Spot other) {
         BlockPos from = spot.pos();
         Direction surface = spot.on();
         Direction off = surface.getOpposite();
@@ -128,7 +169,7 @@ public final class MiniLinks {
         }
         if (other.on() == surface) {
             boolean adjoining = spot.edge(side, from) == other.edge(side.getOpposite(), from);
-            return adjoining && Math.abs(other.heightAbove(spot)) <= climb ? side.getOpposite() : null;
+            return adjoining && Math.abs(other.heightAbove(spot)) <= WHOLE_STEP ? side.getOpposite() : null;
         }
         // How far the end of this line is from the other surface, and the end of the other from this surface.
         int beyond = (other.middle(side.getAxis(), from) - spot.edge(side, from)) * side.getAxisDirection().getStep();
@@ -143,26 +184,33 @@ public final class MiniLinks {
         return above >= 0 && above <= most && beyond >= 0 && beyond <= mostBeyond ? off : null;
     }
 
-    /** A solid block where a line would have to pass over an edge parts it, as it parts the game's dust. */
-    private static boolean isParted(View view, Spot spot, Direction side, Spot other) {
-        BlockPos passing;
+    /**
+     * The place where two spots that meet would have to pass over an edge, or null where they don't. A solid block
+     * there parts them, as it parts the game's dust.
+     */
+    static BlockPos passing(Spot spot, Direction side, Spot other) {
         if (other.on() == spot.on()) {
             int rise = other.heightAbove(spot);
-            if (Math.abs(rise) <= STEP) {
-                return false;
-            }
             Spot lower = rise > 0 ? spot : other;
-            passing = lower.pos().relative(spot.on().getOpposite());
-        } else if (other.on() == side.getOpposite()) {
-            passing = spot.pos().relative(side);
-        } else {
-            return false;
+            return Math.abs(rise) <= STEP ? null : lower.pos().relative(spot.on().getOpposite());
         }
-        return view.block(passing).isRedstoneConductor(EmptyBlockGetter.INSTANCE, passing);
+        return other.on() == side.getOpposite() ? spot.pos().relative(side) : null;
     }
 
-    private static int climb(View view, Spot spot, Spot other) {
-        return view.flows() || spot.isWhole() && other.isWhole() ? WHOLE_STEP : STEP;
+    /** Whether two spots that meet are only joined where the world lets lines join over the edge of a whole block. */
+    static boolean isOverEdge(Spot spot, Spot other) {
+        return other.on() == spot.on() && Math.abs(other.heightAbove(spot)) > STEP && !(spot.isWhole() && other.isWhole());
+    }
+
+    /** Whether what could part two spots that meet lets them be joined. */
+    static boolean isOpen(View view, BlockPos passing, boolean overEdge) {
+        return (!overEdge || view.flows()) && (passing == null || !view.block(passing).isRedstoneConductor(EmptyBlockGetter.INSTANCE, passing));
+    }
+
+    /** The side of another spot that is joined to the given side of this one, or null. */
+    private static Direction joined(View view, Spot spot, Direction side, Spot other) {
+        Direction at = meets(spot, side, other);
+        return at != null && isOpen(view, passing(spot, side, other), isOverEdge(spot, other)) ? at : null;
     }
 
     /** The spaces in which something can lie that is joined on one side, apart from the one straight on. */
@@ -171,22 +219,38 @@ public final class MiniLinks {
         return List.of(next.relative(spot.on()), next.relative(spot.on().getOpposite()));
     }
 
+    /** All spaces in which something can lie that is joined on one side. */
+    static List<BlockPos> reach(Spot spot, Direction side) {
+        List<BlockPos> reach = new ArrayList<>(4);
+        reach.add(spot.pos());
+        if (spot.isAtBorder(side)) {
+            reach.add(spot.pos().relative(side));
+        }
+        reach.addAll(overTheEdge(spot, side));
+        return reach;
+    }
+
+    /** How far a line climbs or drops to something it is joined to, by which joined pieces are sorted. */
+    static int climbTo(Spot spot, Joint joint) {
+        return joint.spot().on() == spot.on() ? Math.abs(joint.spot().heightAbove(spot)) : 0;
+    }
+
     /**
      * The pieces a spot is joined to on one side, the nearest in height first. They lie further on along the same
      * surface, at most half a block higher or lower, or where the surface ends against a wall or at an edge, on the
      * next surface.
      */
     public static List<Joint> joints(View view, Spot spot, Direction side) {
-        List<Joint> joints = new ArrayList<>(2);
-        collect(view, spot, side, spot.pos(), joints);
-        if (spot.isAtBorder(side)) {
-            collect(view, spot, side, spot.pos().relative(side), joints);
+        MiniNet net = view.net();
+        if (net != null) {
+            return net.joints(view, spot, side);
         }
-        for (BlockPos pos : overTheEdge(spot, side)) {
+        List<Joint> joints = new ArrayList<>(2);
+        for (BlockPos pos : reach(spot, side)) {
             collect(view, spot, side, pos, joints);
         }
         if (joints.size() > 1) {
-            joints.sort(Comparator.comparingInt(joint -> joint.spot().on() == spot.on() ? Math.abs(joint.spot().heightAbove(spot)) : 0));
+            joints.sort(Comparator.comparingInt(joint -> climbTo(spot, joint)));
         }
         return joints;
     }
@@ -208,8 +272,8 @@ public final class MiniLinks {
             return;
         }
         Spot other = Spot.of(pos, piece);
-        Direction at = meets(spot, side, other, climb(view, spot, other));
-        if (at != null && !isParted(view, spot, side, other)) {
+        Direction at = joined(view, spot, side, other);
+        if (at != null) {
             joints.add(new Joint(other, at));
         }
     }
@@ -230,7 +294,7 @@ public final class MiniLinks {
         }
         for (BlockPos pos : overTheEdge(spot, side)) {
             Spot lying = dustAt(view, pos);
-            if (lying != null && meets(spot, side, lying, climb(view, spot, lying)) != null && !isParted(view, spot, side, lying)) {
+            if (lying != null && joined(view, spot, side, lying) != null) {
                 dust = new ArrayList<>(dust);
                 dust.add(lying);
             }
@@ -310,7 +374,8 @@ public final class MiniLinks {
                 if (joints.stream().anyMatch(joint -> isAlong(at(view, joint.spot()), joint.at()))) {
                     links.add(side);
                 }
-            } else if (!dustOverTheEdge(view, spot, side).isEmpty() || MiniObservers.joins(view, spot, side) || spot.isAtBorder(side) && joinsBlock(view, spot, side)) {
+            } else if (!dustOverTheEdge(view, spot, side).isEmpty() || view.mayHaveObserversNear(spot.pos()) && MiniObservers.joins(view, spot, side)
+                    || spot.isAtBorder(side) && joinsBlock(view, spot, side)) {
                 links.add(side);
             }
         }

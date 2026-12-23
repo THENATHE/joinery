@@ -55,6 +55,7 @@ public final class JoineryClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CopperShapes.link());
 
         ClientPlayNetworking.registerGlobalReceiver(CellNetworking.Update.TYPE, (payload, context) -> ClientCells.update(payload));
+        ClientPlayNetworking.registerGlobalReceiver(CellNetworking.Switched.TYPE, (payload, context) -> payload.spaces().forEach(ClientCells::update));
         ClientPlayNetworking.registerGlobalReceiver(CellNetworking.ChunkCells.TYPE, (payload, context) -> ClientCells.load(payload));
         ClientPlayNetworking.registerGlobalReceiver(CellNetworking.Mining.TYPE, (payload, context) -> PieceMining.otherMines(payload));
         ClientPlayNetworking.registerGlobalReceiver(SettingsNetworking.Sync.TYPE, (payload, context) -> JoinerySettings.received(payload));

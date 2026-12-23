@@ -11,7 +11,8 @@ public final class SmallSignals {
     /** What a line gets from everything but the other small lines of its network. */
     public static int intoLine(ServerLevel level, BlockPos pos, Piece line) {
         Spot spot = Spot.of(pos, line);
-        return Math.max(MiniPower.intoLine(level, spot), MiniPower.fromDust(level, spot, false, new HashMap<>()));
+        MiniNet.Node node = CellLevel.of(level).net().at(spot);
+        return Math.max(MiniPower.intoLine(level, node, new MiniPower.ThroughBlocks(level)), MiniPower.fromDust(level, spot, false, new HashMap<>()));
     }
 
     public static int intoRear(ServerLevel level, BlockPos pos, Piece diode) {

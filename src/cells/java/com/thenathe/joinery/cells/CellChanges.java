@@ -3,7 +3,6 @@ package com.thenathe.joinery.cells;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
@@ -174,8 +173,8 @@ public final class CellChanges {
         }
     }
 
-    /** Puts changed pieces in the place of the ones they were, without touching the block in the world. */
-    static void swapParts(ServerLevel level, BlockPos pos, Map<Piece, Piece> swaps) {
+    /** Gives the parts of a space another strength or switches them, without touching the block in the world. */
+    static void switchParts(ServerLevel level, BlockPos pos, List<Piece> parts) {
         CellStore store = CellLevel.of(level);
         Cell cell = store.get(pos);
         if (cell == null) {
@@ -183,14 +182,12 @@ public final class CellChanges {
         }
         BlockState hostState = level.getBlockState(pos);
         Piece host = cell.host(hostState);
-        List<Piece> parts = new ArrayList<>(cell.parts());
-        parts.replaceAll(part -> swaps.getOrDefault(part, part));
         Cell changed = new Cell(host.dx(), host.dy(), host.dz(), parts, cell.isWet());
         List<Piece> before = MiniObservers.before(level, pos);
         store.put(pos.asLong(), changed);
         MiniObservers.compare(level, pos, before);
         CellStorage.save(level, pos);
-        CellNetworking.sendUpdate(level, pos, hostState, changed);
+        CellNetworking.switched(level, pos);
     }
 
     /** Passes a scheduled tick on to the piece it was meant for. Returns false when it is the host's own. */

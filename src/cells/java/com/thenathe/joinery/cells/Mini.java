@@ -3,6 +3,8 @@ package com.thenathe.joinery.cells;
 import com.thenathe.joinery.shapes.Shapes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -30,6 +32,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class Mini {
     /** Half steps of strength: a line loses one for every quarter of a block, so it reaches fifteen blocks. */
     public static final int MOST = 30;
+
+    /** The shapes of small pieces by where they lie. There are only so many, and a line asks for its own each time it switches. */
+    private static final Map<Form, VoxelShape> SHAPES = new ConcurrentHashMap<>();
+
+    private record Form(boolean observer, int dx, int dy, int dz, Direction heldFrom) {}
 
     private static Block port;
 
@@ -95,6 +102,10 @@ public final class Mini {
 
     /** A quarter of its surface, or most of it for full-size dust, one sixteenth high. */
     static VoxelShape shape(Piece piece) {
+        return SHAPES.computeIfAbsent(new Form(isObserver(piece), piece.dx(), piece.dy(), piece.dz(), piece.heldFrom()), form -> measure(piece));
+    }
+
+    private static VoxelShape measure(Piece piece) {
         if (isObserver(piece)) {
             return Block.box(4 + piece.dx(), piece.dy(), 4 + piece.dz(), 12 + piece.dx(), 8 + piece.dy(), 12 + piece.dz());
         }
