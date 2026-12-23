@@ -12,7 +12,9 @@
 - Redstone over edges: small lines run up and down whole blocks, and redstone is drawn without a break up slab towers and other steps. A world rule, off by default.
 - Small observers, with small redstone: an eighth of a space, watching a block or a single piece in front.
 - Torches, candles and other pieces that sparkle or smoke do so where they stand, also beside dust.
+- Fixed: the game could crash while drawing small lines that were being changed at that moment.
 - Fixed: dust on a slab drew its strip up to the next block too high.
+- Small lines that feed a lot of full-size dust cost far less, and so does ordinary dust near shared spaces. Buttons and torches in shared spaces switch faster too.
 - "Redstone" in the world rules is now the master rule for every redstone change. Off, what is already built rests as well: it gives no signal and can't be switched, but stays in place. On again, it goes on from where it stopped.
 
 ## 0.7.0+26.4

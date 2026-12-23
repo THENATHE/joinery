@@ -14,6 +14,7 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
@@ -152,7 +153,11 @@ public final class PortBlock extends Block {
     protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, @Nullable Orientation orientation,
             boolean movedByPiston) {
         if (level instanceof ServerLevel serverLevel) {
-            MiniRedstone.touched(serverLevel, pos);
+            if (block instanceof RedstoneWireBlock) {
+                MiniRedstone.dustChanged(serverLevel, pos);
+            } else {
+                MiniRedstone.touched(serverLevel, pos);
+            }
         }
     }
 }

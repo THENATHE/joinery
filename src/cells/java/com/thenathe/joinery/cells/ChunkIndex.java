@@ -38,21 +38,4 @@ final class ChunkIndex {
     Set<Long> in(ChunkPos chunk) {
         return chunks.getOrDefault(ChunkPos.pack(chunk.x(), chunk.z()), Set.of());
     }
-
-    /** True when any chunk that comes within a distance of a block holds a position. May say yes too often. */
-    boolean mayHaveNear(BlockPos pos, int distance) {
-        if (chunks.isEmpty()) {
-            return false;
-        }
-        int lastX = SectionPos.blockToSectionCoord(pos.getX() + distance);
-        int lastZ = SectionPos.blockToSectionCoord(pos.getZ() + distance);
-        for (int x = SectionPos.blockToSectionCoord(pos.getX() - distance); x <= lastX; x++) {
-            for (int z = SectionPos.blockToSectionCoord(pos.getZ() - distance); z <= lastZ; z++) {
-                if (chunks.containsKey(ChunkPos.pack(x, z))) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
 }
