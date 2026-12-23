@@ -2,9 +2,9 @@
 
 ## 0.8.1+26.4
 
-- Small redstone costs the server far less, with and without Lithium or Alternate Current: about half for clocks and long lines, less than that for small changes.
+- Small redstone costs the server far less, with and without Lithium or Alternate Current. Long small lines take about half the time, and many small clocks about a third.
 - What a pulse changes in small redstone goes to players in one packet for each chunk, not one for each space.
-- Redstone torches that share a space with dust cost almost nothing while they rest, also with Lithium or Alternate Current.
+- Many redstone torches that share a space with dust cost less when they switch at once, except with Alternate Current, where they were cheap already. While they rest beside Lithium or Alternate Current they cost a little less.
 
 ## 0.8.0+26.4
 
