@@ -126,7 +126,9 @@ public final class JoineryQa implements FabricClientGameTest {
                 game.getConnection().waitForChunksRender();
                 checkReloaded();
                 checkProbeAfterReload();
-                new WallChecks(this).reloaded();
+                if (!inParts()) {
+                    new WallChecks(this).reloaded();
+                }
                 game.close();
             }
         } catch (Throwable problem) {
@@ -134,6 +136,11 @@ public final class JoineryQa implements FabricClientGameTest {
             check("finished without an exception", false, problem);
         }
         write();
+    }
+
+    /** The scenario "play" leaves out what "walls" and "rest" run on their own, for a machine too busy to do it all in one go. */
+    private static boolean inParts() {
+        return "play".equals(System.getProperty("joinery.qa.scenario"));
     }
 
     private net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave play() {
@@ -160,8 +167,10 @@ public final class JoineryQa implements FabricClientGameTest {
         lightBesideDust();
         anywhere();
         faults();
-        new WallChecks(this).run();
-        new RestChecks(this).run();
+        if (!inParts()) {
+            new WallChecks(this).run();
+            new RestChecks(this).run();
+        }
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
