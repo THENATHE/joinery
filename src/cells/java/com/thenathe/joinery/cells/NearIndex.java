@@ -19,12 +19,17 @@ final class NearIndex {
     private final Map<Long, Set<Long>> cubes = new ConcurrentHashMap<>();
     private final AtomicLongArray filter = new AtomicLongArray(FILTER_BITS / 64);
 
+    /** A cube by its place in the grid of cubes, mixed because packed places near each other share their hashes. */
+    private static long cube(int x, int y, int z) {
+        return HashCommon.mix(BlockPos.asLong(x, y, z));
+    }
+
     private static int bit(long cube) {
-        return (int) HashCommon.mix(cube) & FILTER_BITS - 1;
+        return (int) cube & FILTER_BITS - 1;
     }
 
     void set(long pos, boolean present) {
-        long cube = BlockPos.asLong(BlockPos.getX(pos) >> SHIFT, BlockPos.getY(pos) >> SHIFT, BlockPos.getZ(pos) >> SHIFT);
+        long cube = cube(BlockPos.getX(pos) >> SHIFT, BlockPos.getY(pos) >> SHIFT, BlockPos.getZ(pos) >> SHIFT);
         if (present) {
             cubes.compute(cube, (key, known) -> {
                 Set<Long> positions = known == null ? ConcurrentHashMap.newKeySet() : known;
@@ -52,7 +57,7 @@ final class NearIndex {
         for (int x = pos.getX() - distance >> SHIFT; x <= lastX; x++) {
             for (int y = pos.getY() - distance >> SHIFT; y <= lastY; y++) {
                 for (int z = pos.getZ() - distance >> SHIFT; z <= lastZ; z++) {
-                    long cube = BlockPos.asLong(x, y, z);
+                    long cube = cube(x, y, z);
                     int bit = bit(cube);
                     if ((filter.get(bit >> 6) & 1L << bit) != 0 && cubes.containsKey(cube)) {
                         return true;

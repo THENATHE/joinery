@@ -5,7 +5,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.RedstoneTorchBlock;
+import net.minecraft.world.level.block.RedstoneWallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /**
  * Redstone power from pieces that aren't the block in the world. The game asks the block at a place for its signal;
@@ -40,23 +45,39 @@ public final class CellSignals {
 
     private static int strongest(BlockGetter level, BlockPos pos, Direction direction, boolean direct, Predicate<BlockState> which) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell == null || ASKING_PIECE.get() || RedstoneRule.rests(level)) {
+        if (cell == null) {
             return 0;
         }
         int strongest = 0;
+        for (Piece part : cell.parts()) {
+            BlockState state = part.state();
+            // Quarter-size redstone answers through the port, by where each piece lies.
+            if (state.isSignalSource() && !isOff(state) && !Mini.is(part) && which.test(state)) {
+                if (ASKING_PIECE.get() || RedstoneRule.rests(level)) {
+                    return 0;
+                }
+                strongest = Math.max(strongest, askPiece(state, level, pos, direction, direct));
+            }
+        }
+        return strongest;
+    }
+
+    private static int askPiece(BlockState state, BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
         ASKING_PIECE.set(true);
         try {
-            for (Piece part : cell.parts()) {
-                BlockState state = part.state();
-                // Quarter-size redstone answers through the port, by where each piece lies.
-                if (state.isSignalSource() && !Mini.is(part) && which.test(state)) {
-                    strongest = Math.max(strongest, direct ? state.getDirectSignal(level, pos, direction) : state.getSignal(level, pos, direction));
-                }
-            }
+            return direct ? state.getDirectSignal(level, pos, direction) : state.getSignal(level, pos, direction);
         } finally {
             ASKING_PIECE.set(false);
         }
-        return strongest;
+    }
+
+    /** True for one of the game's own levers, buttons and torches that is off, so there is no need to ask it. */
+    private static boolean isOff(BlockState state) {
+        Class<?> kind = state.getBlock().getClass();
+        if (kind == LeverBlock.class || kind == ButtonBlock.class) {
+            return !state.getValue(BlockStateProperties.POWERED);
+        }
+        return (kind == RedstoneTorchBlock.class || kind == RedstoneWallTorchBlock.class) && !state.getValue(BlockStateProperties.LIT);
     }
 
     /** The strongest signal the other pieces give to the dust lying in their own space. */

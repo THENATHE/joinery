@@ -157,8 +157,10 @@ it, and frames and paintings hung off the grid move back to it or drop.
 - Carpets under other blocks: idea by Dooji (Underlay)
 - Frames and paintings anywhere on a surface: idea by tazer (Offgrid)
 - One item per block family with switchable shapes: idea by tazer (Clutter No More)
-- Small redstone settles a whole network of lines in one pass, strongest first, and tells each block around it once:
-  that way of working follows Alternate Current by Space Walker (MIT), which does it for the game's own dust.
+- Small redstone follows [Alternate Current](https://github.com/SpaceWalkerRS/alternate-current) by Space Walker (MIT) in
+  how it works, which does the same for the game's own dust: lines are linked to the lines they are joined to, a whole
+  network is settled in one pass from a queue sorted by strength, each line changes once, and each block around the
+  network is told once, air not at all. This was written anew for lines that share a space; no code was copied.
 - The House look follows the menu styling of VoxelSprout UI, the library inside Buildprint and Sorted, with written
   permission from its author, L4stIdi0t: its colours, measurements and the way its panels and controls are drawn are
   closely modelled on that library. No files or assets from those mods are included.

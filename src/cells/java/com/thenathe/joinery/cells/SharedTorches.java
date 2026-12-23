@@ -12,11 +12,13 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
  * Redstone torches in a space where dust or small redstone needs the place of the block in the world. The game runs
@@ -111,17 +113,25 @@ final class SharedTorches {
             // The next look notes them again, and torches that are gone are forgotten.
             seen.clear();
         }
-        for (long packed : CellLevel.of(level).torches()) {
-            BlockPos pos = BlockPos.of(packed);
-            if (level.shouldTickBlocksAt(pos) && level.getBlockState(pos).getBlock() instanceof RedstoneWireBlock
-                    && (!WIRING_REPLACED || hasChangedAround(level, pos, seen))) {
-                look(level, pos);
+        ChunkIndex torches = CellLevel.of(level).torches();
+        // Chunk by chunk, because going from one to another for each torch costs more than the looking.
+        for (ChunkPos where : torches.chunks()) {
+            LevelChunk chunk = level.shouldTickBlocksAt(where.pack()) ? level.getChunkSource().getChunkNow(where.x(), where.z()) : null;
+            if (chunk == null) {
+                continue;
+            }
+            for (long packed : torches.in(where)) {
+                BlockPos pos = BlockPos.of(packed);
+                if (chunk.getBlockState(pos).getBlock() instanceof RedstoneWireBlock
+                        && (!WIRING_REPLACED || hasChangedAround(level, chunk, pos, seen))) {
+                    look(level, pos);
+                }
             }
         }
     }
 
     /** Whether any block around what the torches of a space are attached to is another than at the last call. */
-    private static boolean hasChangedAround(ServerLevel level, BlockPos pos, Long2ObjectMap<BlockState[]> seen) {
+    private static boolean hasChangedAround(ServerLevel level, LevelChunk chunk, BlockPos pos, Long2ObjectMap<BlockState[]> seen) {
         List<Piece> parts = CellLevel.of(level).get(pos).parts();
         BlockState[] known = seen.get(pos.asLong());
         boolean changed = known == null || known.length != parts.size() * AROUND.length;
@@ -129,16 +139,18 @@ final class SharedTorches {
             known = new BlockState[parts.size() * AROUND.length];
             seen.put(pos.asLong(), known);
         }
-        for (int index = 0; index < known.length; index++) {
-            Piece torch = parts.get(index / AROUND.length);
+        int index = 0;
+        for (Piece torch : parts) {
             if (!Sharing.isTorch(torch.state())) {
                 continue;
             }
-            Direction side = AROUND[index % AROUND.length];
             BlockPos holder = pos.relative(torch.heldFrom());
-            BlockState state = level.getBlockState(side == null ? holder : holder.relative(side));
-            changed |= known[index] != state;
-            known[index] = state;
+            for (Direction side : AROUND) {
+                BlockPos at = side == null ? holder : holder.relative(side);
+                BlockState state = chunk.getPos().contains(at) ? chunk.getBlockState(at) : level.getBlockState(at);
+                changed |= known[index] != state;
+                known[index++] = state;
+            }
         }
         return changed;
     }

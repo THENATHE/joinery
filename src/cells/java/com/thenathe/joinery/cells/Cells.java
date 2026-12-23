@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -97,12 +98,19 @@ public final class Cells implements ModInitializer {
      * torch may have to switch; the game only asks that of the block in the world.
      */
     public static void onNeighbourChanged(Level level, BlockPos pos, Block changed) {
-        if (level instanceof ServerLevel serverLevel && CellLevel.of(level).get(pos) != null) {
+        Cell cell = level instanceof ServerLevel ? CellLevel.of(level).get(pos) : null;
+        if (cell != null) {
+            ServerLevel serverLevel = (ServerLevel) level;
             // Nothing stands on dust, and what else is in a space with a port tells of its own changes.
-            if (!Sharing.mustBeHost(changed.defaultBlockState()) && !(changed instanceof PortBlock)) {
+            if (!(changed instanceof RedstoneWireBlock) && !(changed instanceof PortBlock)) {
                 disturb(serverLevel, pos);
             }
-            SharedTorches.look(serverLevel, pos);
+            for (Piece part : cell.parts()) {
+                if (Sharing.isTorch(part.state())) {
+                    SharedTorches.look(serverLevel, pos);
+                    return;
+                }
+            }
         }
     }
 
