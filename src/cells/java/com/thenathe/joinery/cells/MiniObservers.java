@@ -64,7 +64,12 @@ final class MiniObservers {
         if (cell == null) {
             return null;
         }
-        return cell.parts().stream().filter(piece -> Mini.isObserver(piece) && eighth(pos, piece).equals(eighth)).findFirst().orElse(null);
+        for (Piece piece : cell.parts()) {
+            if (Mini.isObserver(piece) && eighth(pos, piece).equals(eighth)) {
+                return piece;
+            }
+        }
+        return null;
     }
 
     /** Whether an observer beside a line gives its pulse into it from that side. */
@@ -83,8 +88,11 @@ final class MiniObservers {
         if (!CellLevel.of(level).mayHaveObserversNear(spot.pos())) {
             return 0;
         }
-        MiniLinks.View view = MiniLinks.View.of(level);
-        for (BlockPos eighth : eighthsOf(spot)) {
+        return power(MiniLinks.View.of(level), eighthsOf(spot), towards);
+    }
+
+    private static int power(MiniLinks.View view, List<BlockPos> eighths, Direction towards) {
+        for (BlockPos eighth : eighths) {
             Piece observer = at(view, eighth.relative(towards.getOpposite()));
             if (observer != null && Mini.output(observer) == towards && Mini.outputPower(observer) > 0) {
                 return Mini.outputPower(observer);
@@ -94,11 +102,14 @@ final class MiniObservers {
     }
 
     static int intoLine(ServerLevel level, Spot line) {
+        if (!CellLevel.of(level).mayHaveObserversNear(line.pos())) {
+            return 0;
+        }
+        MiniLinks.View view = MiniLinks.View.of(level);
+        List<BlockPos> eighths = eighthsOf(line);
         int power = 0;
-        if (CellLevel.of(level).mayHaveObserversNear(line.pos())) {
-            for (Direction towards : Direction.values()) {
-                power = Math.max(power, power(level, line, towards));
-            }
+        for (Direction towards : Direction.values()) {
+            power = Math.max(power, power(view, eighths, towards));
         }
         return power;
     }
@@ -129,6 +140,9 @@ final class MiniObservers {
         if (after.equals(before)) {
             return;
         }
+        // What is the same before and after can't make a difference to any observer.
+        List<Piece> gone = without(before, after);
+        List<Piece> come = without(after, before);
         List<BlockPos> spaces = new ArrayList<>(List.of(pos));
         for (Direction side : Direction.values()) {
             spaces.add(pos.relative(side));
@@ -141,12 +155,16 @@ final class MiniObservers {
             for (Piece observer : cell.parts()) {
                 if (Mini.isObserver(observer)) {
                     BlockPos seen = eighth(space, observer).relative(Mini.output(observer).getOpposite());
-                    if (spaceOf(seen).equals(pos) && !in(seen, before).equals(in(seen, after))) {
+                    if (spaceOf(seen).equals(pos) && !in(seen, gone).equals(in(seen, come))) {
                         see(level, space, observer);
                     }
                 }
             }
         }
+    }
+
+    private static List<Piece> without(List<Piece> pieces, List<Piece> others) {
+        return pieces.stream().filter(piece -> !others.contains(piece)).toList();
     }
 
     /** What stands in one eighth of a space. How strong a line is within one step of power is nothing to see. */

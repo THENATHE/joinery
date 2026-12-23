@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellLevel;
+import com.thenathe.joinery.cells.NetWatch;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.mounts.PaintingSize;
 import com.thenathe.joinery.mounts.PaintingSizes;
@@ -40,6 +41,7 @@ public final class JoineryQa implements FabricClientGameTest {
     private final List<String> failures = new ArrayList<>();
     ClientGameTestContext context;
     TestSingleplayerContext game;
+    private NetWatch watch;
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -186,6 +188,10 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     private void openWorld() {
+        if (watch == null && !"timing".equals(System.getProperty("joinery.qa.scenario"))) {
+            watch = new NetWatch();
+            watch.start();
+        }
         game = context.worldBuilder().create();
         game.getConnection().waitForChunksRender();
         command("gamemode survival @a");
@@ -3138,6 +3144,10 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     private void write() {
+        if (watch != null) {
+            System.out.println("[joinery-qa] compared " + watch.compared() + " connections of small redstone");
+            check("what small redstone remembers of its connections was right after every tick", watch.wrong().isEmpty(), watch.wrong());
+        }
         Map<String, Object> result = Map.of("passed", failures.isEmpty(), "failures", failures, "checks", checks);
         try {
             Files.writeString(Path.of("joinery-qa-result.json"), new GsonBuilder().setPrettyPrinting().create().toJson(result));
