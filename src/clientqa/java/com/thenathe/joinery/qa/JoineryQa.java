@@ -1401,7 +1401,7 @@ public final class JoineryQa implements FabricClientGameTest {
         }
         check("the last one leaves an empty space", blockAt(line).contains("air") && piecesAt(line).size() == 1, piecesAt(line));
 
-        // With the world rule off the same click places full-size dust, and what was built goes on working.
+        // With the world rule off the same click places full-size dust, and what was built rests.
         setRedstoneRule(false);
         stand(86.5, -60, 1.2, 0, 30);
         placeSmall("minecraft:redstone", 86.25, 3.25);
@@ -1412,8 +1412,12 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(3);
         click(74.25, -59.9, 3.75);
         context.waitTicks(4);
-        check("small redstone that was built goes on working", lit(75), piecesAt(switched));
+        check("small redstone that was built rests, and its lever can't be used", !lit(75)
+                && piecesAt(switched).stream().noneMatch(piece -> piece.state().toString().contains("powered=true")), piecesAt(switched));
         setRedstoneRule(true);
+        click(74.25, -59.9, 3.75);
+        context.waitTicks(4);
+        check("and works again with the rule on", lit(75), piecesAt(switched));
     }
 
     private String dustAt(int x) {
