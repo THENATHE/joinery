@@ -38,7 +38,11 @@ public record Spot(BlockPos pos, int dx, int dy, int dz, Direction on) {
 
     /** True for a full-size line, which takes the whole of its surface. */
     public boolean isWhole() {
-        return sides().stream().allMatch(side -> offset(side.getAxis()) == 0);
+        return switch (on.getAxis()) {
+            case X -> dy == 0 && dz == 0;
+            case Y -> dx == 0 && dz == 0;
+            case Z -> dx == 0 && dy == 0;
+        };
     }
 
     /** How far the piece reaches from its middle, in sixteenths. */

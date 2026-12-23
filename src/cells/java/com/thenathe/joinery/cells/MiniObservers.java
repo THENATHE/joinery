@@ -181,7 +181,7 @@ final class MiniObservers {
     }
 
     private static void see(ServerLevel level, BlockPos pos, Piece observer) {
-        if (!observer.state().getValue(BlockStateProperties.POWERED)) {
+        if (!observer.state().getValue(BlockStateProperties.POWERED) && !RedstoneRule.rests(level)) {
             MiniRedstone.startWait(level, Spot.of(pos, observer), DELAY);
         }
     }

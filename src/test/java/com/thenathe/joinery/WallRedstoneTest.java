@@ -246,4 +246,31 @@ class WallRedstoneTest {
         // Half way in, on a vertical slab.
         assertEquals(0.5, line(4, -4, -8, Direction.SOUTH).outline().bounds().maxZ, 1.0E-6);
     }
+
+    @Test
+    void aLineTakenAwayWhileItIsDrawnStaysForThatDrawing() {
+        Place place = new Place();
+        Spot line = place.put(POS, new Piece(Blocks.REDSTONE_WIRE.defaultBlockState(), -4, 0, -4));
+        place.put(POS.north(), new Piece(Blocks.REDSTONE_WIRE.defaultBlockState(), -4, 0, 4));
+        // The space to the north is empty from the second look on.
+        MiniLinks.View changing = new MiniLinks.View() {
+            private boolean gone;
+
+            @Override
+            public Cell cell(BlockPos pos) {
+                if (!pos.equals(POS.north())) {
+                    return place.cell(pos);
+                }
+                Cell cell = gone ? null : place.cell(pos);
+                gone = true;
+                return cell;
+            }
+
+            @Override
+            public BlockState block(BlockPos pos) {
+                return place.block(pos);
+            }
+        };
+        assertEquals(Set.of(Direction.NORTH), MiniLinks.links(MiniLinks.View.steady(changing), line));
+    }
 }

@@ -26,7 +26,7 @@ final class ClientCells {
 
     /** The cells and blocks around a block that is being drawn. */
     static MiniLinks.View view(BlockGetter level) {
-        return new MiniLinks.View() {
+        return MiniLinks.View.steady(new MiniLinks.View() {
             @Override
             public Cell cell(BlockPos pos) {
                 return get(pos);
@@ -42,7 +42,7 @@ final class ClientCells {
                 ServerSettings rules = ServerSettings.received();
                 return rules != null && rules.joinsOverEdges();
             }
-        };
+        });
     }
 
     static void update(CellNetworking.Update update) {

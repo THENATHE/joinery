@@ -199,7 +199,7 @@ public final class CellChanges {
         if (cell != null && type instanceof RedstoneTorchBlock) {
             // One torch may be the block in the world and others pieces beside it.
             SharedTorches.tick(level, pos, type);
-            return false;
+            return RedstoneRule.rests(level);
         }
         if (cell != null && type instanceof ButtonBlock) {
             ButtonWaits.tick(level, pos, type);
@@ -275,7 +275,10 @@ public final class CellChanges {
         CellStore store = CellLevel.of(level);
         Cell cell = store.get(pos);
         if (cell == null || explosion.getBlockInteraction() == Explosion.BlockInteraction.TRIGGER_BLOCK) {
-            host.run();
+            // A wind charge switches levers and buttons, but not while they rest.
+            if (!RedstoneRule.restsAt(level, pos, level.getBlockState(pos))) {
+                host.run();
+            }
             return;
         }
         store.put(pos.asLong(), null);

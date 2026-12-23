@@ -5,8 +5,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -61,6 +63,30 @@ public final class MiniLinks {
                 @Override
                 public boolean flows() {
                     return level instanceof Level loaded && ServerSettings.in(loaded).joinsOverEdges();
+                }
+            };
+        }
+
+        /**
+         * The same view with each space looked at once. Chunks are drawn while the world goes on changing, so a line
+         * found by one question could be gone by the next. For one thread and one piece of work.
+         */
+        static View steady(View view) {
+            Map<BlockPos, Optional<Cell>> cells = new HashMap<>();
+            return new View() {
+                @Override
+                public Cell cell(BlockPos pos) {
+                    return cells.computeIfAbsent(pos.immutable(), key -> Optional.ofNullable(view.cell(key))).orElse(null);
+                }
+
+                @Override
+                public BlockState block(BlockPos pos) {
+                    return view.block(pos);
+                }
+
+                @Override
+                public boolean flows() {
+                    return view.flows();
                 }
             };
         }

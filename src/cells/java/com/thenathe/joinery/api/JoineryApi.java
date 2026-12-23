@@ -5,6 +5,7 @@ import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.PieceDrawing;
+import com.thenathe.joinery.cells.RedstoneRule;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -35,7 +36,9 @@ public final class JoineryApi {
             return List.of();
         }
         List<SharedPiece> pieces = new ArrayList<>();
-        for (Piece piece : cell.pieces(host)) {
+        boolean resting = RedstoneRule.rests(level);
+        for (Piece kept : cell.pieces(host)) {
+            Piece piece = resting ? Mini.atRest(kept) : kept;
             pieces.add(new SharedPiece(piece.state(), piece.dx() / 16f, piece.dy() / 16f, piece.dz() / 16f, pieces.isEmpty()));
         }
         return List.copyOf(pieces);

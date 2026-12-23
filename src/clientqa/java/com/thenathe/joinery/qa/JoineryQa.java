@@ -96,6 +96,20 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("rest".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                new RestChecks(this).run();
+                game.close();
+                write();
+                return;
+            }
+            if ("timing".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                new TimingRun(this).run();
+                game.close();
+                write();
+                return;
+            }
             if ("leave-world".equals(System.getProperty("joinery.qa.scenario"))) {
                 leaveWorld();
                 write();
@@ -112,7 +126,9 @@ public final class JoineryQa implements FabricClientGameTest {
                 game.getConnection().waitForChunksRender();
                 checkReloaded();
                 checkProbeAfterReload();
-                new WallChecks(this).reloaded();
+                if (!inParts()) {
+                    new WallChecks(this).reloaded();
+                }
                 game.close();
             }
         } catch (Throwable problem) {
@@ -120,6 +136,11 @@ public final class JoineryQa implements FabricClientGameTest {
             check("finished without an exception", false, problem);
         }
         write();
+    }
+
+    /** The scenario "play" leaves out what "walls" and "rest" run on their own, for a machine too busy to do it all in one go. */
+    private static boolean inParts() {
+        return "play".equals(System.getProperty("joinery.qa.scenario"));
     }
 
     private net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave play() {
@@ -146,7 +167,10 @@ public final class JoineryQa implements FabricClientGameTest {
         lightBesideDust();
         anywhere();
         faults();
-        new WallChecks(this).run();
+        if (!inParts()) {
+            new WallChecks(this).run();
+            new RestChecks(this).run();
+        }
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
@@ -1377,7 +1401,7 @@ public final class JoineryQa implements FabricClientGameTest {
         }
         check("the last one leaves an empty space", blockAt(line).contains("air") && piecesAt(line).size() == 1, piecesAt(line));
 
-        // With the world rule off the same click places full-size dust, and what was built goes on working.
+        // With the world rule off the same click places full-size dust, and what was built rests.
         setRedstoneRule(false);
         stand(86.5, -60, 1.2, 0, 30);
         placeSmall("minecraft:redstone", 86.25, 3.25);
@@ -1388,8 +1412,12 @@ public final class JoineryQa implements FabricClientGameTest {
         context.waitTicks(3);
         click(74.25, -59.9, 3.75);
         context.waitTicks(4);
-        check("small redstone that was built goes on working", lit(75), piecesAt(switched));
+        check("small redstone that was built rests, and its lever can't be used", !lit(75)
+                && piecesAt(switched).stream().noneMatch(piece -> piece.state().toString().contains("powered=true")), piecesAt(switched));
         setRedstoneRule(true);
+        click(74.25, -59.9, 3.75);
+        context.waitTicks(4);
+        check("and works again with the rule on", lit(75), piecesAt(switched));
     }
 
     private String dustAt(int x) {

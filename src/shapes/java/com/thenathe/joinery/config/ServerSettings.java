@@ -21,14 +21,15 @@ public final class ServerSettings {
     private static volatile ServerSettings current;
     /** What the server this client is on has sent; null outside a world. */
     private static volatile ServerSettings received;
-    private static Runnable whenFlowChanges = () -> {};
+    private static Runnable whenRedstoneChanges = () -> {};
 
     public boolean sharedSpaces = true;
     public int piecesPerSpace = MOST_PIECES;
     public boolean offGridMounts = true;
     /**
      * The master rule for redstone: levers, buttons, torches and dust in shared spaces, quarter-size dust, repeaters,
-     * comparators and observers, and the three rules below. Off, every redstone part only places as in vanilla.
+     * comparators and observers, and the three rules below. Off, every redstone part only places as in
+     * vanilla, and what is already built rests.
      */
     public boolean redstonePieces = true;
     /** The redstone probe. Off, its recipe gives nothing and the item does nothing. */
@@ -75,17 +76,17 @@ public final class ServerSettings {
     }
 
     public static void replace(ServerSettings settings) {
-        boolean flowChanges = get().joinsOverEdges() != settings.joinsOverEdges();
+        boolean redstoneChanges = get().redstonePieces != settings.redstonePieces || get().joinsOverEdges() != settings.joinsOverEdges();
         current = settings;
         save(settings);
-        if (flowChanges) {
-            whenFlowChanges.run();
+        if (redstoneChanges) {
+            whenRedstoneChanges.run();
         }
     }
 
-    /** Lines that are already built are joined another way once that rule is changed. */
-    public static void whenFlowChanges(Runnable action) {
-        whenFlowChanges = action;
+    /** What is already built rests or runs again, or is joined another way, once a rule for that is changed. */
+    public static void whenRedstoneChanges(Runnable action) {
+        whenRedstoneChanges = action;
     }
 
     public String toJson() {

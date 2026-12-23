@@ -5,12 +5,13 @@ import com.thenathe.joinery.cells.Faces;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.cells.PieceDrawing;
 import com.thenathe.joinery.cells.Posts;
-import java.util.List;
-import java.util.Map;
+import com.thenathe.joinery.cells.RedstoneRule;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.cells.Spot;
-import com.thenathe.joinery.cells.PieceDrawing;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
@@ -60,7 +61,8 @@ final class SharedCellModel extends WrapperBlockStateModel {
             }
             return;
         }
-        Piece host = cell.host(state);
+        boolean resting = RedstoneRule.rests(Minecraft.getInstance().level);
+        Piece host = resting ? Mini.atRest(cell.host(state)) : cell.host(state);
         MiniLinks.View view = ClientCells.view(level);
         List<Piece> posts = Posts.in(cell, state);
         // The renderer shifts flowers and grass at random; pieces take that back to stand exactly in their slots.
@@ -85,8 +87,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
             }
             random.setSeed(part.state().getSeed(pos));
             if (Mini.is(part)) {
-                emitSmall(part, shift, emitter, level, pos, random);
-                emitRunOnAbove(part, shift, emitter, level, pos, random);
+                Piece small = resting ? Mini.atRest(part) : part;
+                emitSmall(small, shift, emitter, level, pos, random);
+                emitRunOnAbove(small, shift, emitter, level, pos, random);
             } else if (cell.runsThroughAnotherPiece(state, part)) {
                 emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
             } else {

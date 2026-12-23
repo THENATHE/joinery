@@ -80,7 +80,7 @@ public final class Sharing {
         if (state.getBlock() instanceof AbstractCandleBlock) {
             return held.isEmpty() && player.getAbilities().mayBuild && state.getValue(AbstractCandleBlock.LIT);
         }
-        return worksAsPiece(state) || state.getBlock() instanceof FlowerPotBlock;
+        return worksAsPiece(state) && !RedstoneRule.rests(player.level()) || state.getBlock() instanceof FlowerPotBlock;
     }
 
     /**

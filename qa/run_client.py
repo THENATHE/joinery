@@ -132,10 +132,24 @@ command = ["choom", "-n", "500", "--", str(JAVA), "-Xmx2G", "-XX:ActiveProcessor
            "--assetsDir", str(META / "assets"), "--assetIndex", info["assetIndex"]["id"]]
 
 
-def free_display():
+def start_display():
+    """An Xvfb of our own. Clients started together find the same number free; the one whose server can't have it tries the next."""
     for number in range(120, 200):
-        if not Path(f"/tmp/.X{number}-lock").exists() and not Path(f"/tmp/.X11-unix/X{number}").exists():
-            return number
+        socket = Path(f"/tmp/.X11-unix/X{number}")
+        if Path(f"/tmp/.X{number}-lock").exists() or socket.exists():
+            continue
+        server = subprocess.Popen(["Xvfb", f":{number}", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            time.sleep(0.1)
+            if server.poll() is not None or socket.exists():
+                break
+        # A server that lost the number to another ends a moment later.
+        time.sleep(1)
+        if server.poll() is None and socket.exists():
+            return number, server
+        server.terminate()
+        server.wait(timeout=30)
     raise SystemExit("no free X display between :120 and :199")
 
 
@@ -160,16 +174,7 @@ def client_environment(display):
     return env
 
 
-display = free_display()
-xvfb = subprocess.Popen(["Xvfb", f":{display}", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-for _ in range(100):
-    if Path(f"/tmp/.X11-unix/X{display}").exists():
-        break
-    time.sleep(0.1)
-else:
-    xvfb.terminate()
-    raise SystemExit(f"Xvfb :{display} didn't start")
+display, xvfb = start_display()
 env = client_environment(display)
 if any(key in env for key in FORBIDDEN) or env["DISPLAY"] != f":{display}" or any(Path(env["XDG_RUNTIME_DIR"]).iterdir()):
     xvfb.terminate()

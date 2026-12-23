@@ -5,12 +5,15 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.thenathe.joinery.config.ServerSettings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -39,6 +42,13 @@ public final class Cell {
             Piece.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_PIECES)), Cell::parts,
             Cell::new);
 
+    /**
+     * The shapes of spaces met lately, by their pieces. A cell is made anew whenever a button or torch in it switches,
+     * and joining shapes is slow, while the same few spaces keep coming back.
+     */
+    private static final Map<List<Piece>, Joined> SHAPES = new ConcurrentHashMap<>();
+    private static final int MOST_SHAPES = 4096;
+
     private final int hostX;
     private final int hostY;
     private final int hostZ;
@@ -66,6 +76,21 @@ public final class Cell {
      * may stand on or hang from the space; {@code sturdy} remembers its answers, as the game does for single blocks.
      */
     private record Geometry(BlockState host, VoxelShape outline, VoxelShape collision, VoxelShape support, byte[] sturdy, List<Piece> posts) {}
+
+    /** The shapes of some pieces put together. */
+    private record Joined(VoxelShape outline, VoxelShape collision, VoxelShape support) {
+        static Joined of(List<Piece> pieces) {
+            VoxelShape outline = Shapes.empty();
+            VoxelShape collision = Shapes.empty();
+            VoxelShape support = Shapes.empty();
+            for (Piece piece : pieces) {
+                outline = Shapes.or(outline, piece.outline());
+                collision = Shapes.or(collision, piece.collision());
+                support = Shapes.or(support, piece.support());
+            }
+            return new Joined(outline, collision, support);
+        }
+    }
 
     /** The shape of a space with the rails of its posts, which also depend on what is beside the space. */
     private record Railed(BlockState host, List<Object> around, VoxelShape outline, VoxelShape collision) {}
@@ -107,18 +132,16 @@ public final class Cell {
         return geometry(host).collision;
     }
 
-    private Geometry geometry(BlockState host) {
+    private Geometry geometry(BlockState given) {
+        // Dust has the same shape at every strength, and changes that often.
+        BlockState host = given.getBlock() instanceof RedstoneWireBlock ? given.setValue(RedstoneWireBlock.POWER, 0) : given;
         Geometry known = geometry;
         if (known == null || known.host != host) {
-            VoxelShape outline = Shapes.empty();
-            VoxelShape collision = Shapes.empty();
-            VoxelShape support = Shapes.empty();
-            for (Piece piece : pieces(host)) {
-                outline = Shapes.or(outline, piece.outline());
-                collision = Shapes.or(collision, piece.collision());
-                support = Shapes.or(support, piece.support());
+            if (SHAPES.size() >= MOST_SHAPES) {
+                SHAPES.clear();
             }
-            known = new Geometry(host, outline, collision, support, new byte[SIDES * SupportType.values().length], Posts.in(this, host));
+            Joined joined = SHAPES.computeIfAbsent(pieces(host), Joined::of);
+            known = new Geometry(host, joined.outline, joined.collision, joined.support, new byte[SIDES * SupportType.values().length], Posts.in(this, host));
             geometry = known;
         }
         return known;

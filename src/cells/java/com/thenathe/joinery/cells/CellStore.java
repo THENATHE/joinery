@@ -23,10 +23,10 @@ public final class CellStore {
     private final ChunkIndex byChunk = new ChunkIndex();
     private final AtomicLongArray filter = new AtomicLongArray(FILTER_BITS / 64);
     private final Set<Long> aging = ConcurrentHashMap.newKeySet();
-    private final ChunkIndex copper = new ChunkIndex();
-    private final ChunkIndex signals = new ChunkIndex();
-    private final ChunkIndex lines = new ChunkIndex();
-    private final ChunkIndex observers = new ChunkIndex();
+    private final NearIndex copper = new NearIndex();
+    private final NearIndex signals = new NearIndex();
+    private final NearIndex lines = new NearIndex();
+    private final NearIndex observers = new NearIndex();
     private final Set<Long> torches = ConcurrentHashMap.newKeySet();
     /** Where this mod itself is changing a host block, so the change isn't taken for someone else's. */
     long changing = NOWHERE;
@@ -57,7 +57,11 @@ public final class CellStore {
             torches.remove(pos);
             return;
         }
-        cells.put(pos, cell);
+        Cell before = cells.put(pos, cell);
+        if (before != null && hasSameBlocks(before, cell)) {
+            // Only a strength or a switch has changed, and the lists below don't go by those.
+            return;
+        }
         byChunk.set(pos, true);
         copper.set(pos, cell.parts().stream().anyMatch(CopperParts::isCopper));
         signals.set(pos, cell.parts().stream().anyMatch(part -> part.state().isSignalSource() && !Mini.is(part)));
@@ -67,6 +71,21 @@ public final class CellStore {
         note(torches, pos, cell.parts().stream().anyMatch(part -> Sharing.isTorch(part.state())));
         int bit = bit(pos);
         filter.getAndUpdate(bit >> 6, word -> word | 1L << bit);
+    }
+
+    private static boolean hasSameBlocks(Cell one, Cell other) {
+        List<Piece> pieces = one.parts();
+        if (pieces.size() != other.parts().size()) {
+            return false;
+        }
+        for (int index = 0; index < pieces.size(); index++) {
+            Piece piece = pieces.get(index);
+            Piece same = other.parts().get(index);
+            if (piece.state().getBlock() != same.state().getBlock() || piece.dx() != same.dx() || piece.dz() != same.dz() || piece.on() != same.on()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void note(Set<Long> positions, long pos, boolean present) {
@@ -107,10 +126,9 @@ public final class CellStore {
         return observers.mayHaveNear(pos, 1);
     }
 
-    /** The spaces that have a line of Joinery's own in them. */
-    List<BlockPos> withLines() {
-        return cells.entrySet().stream().filter(entry -> entry.getValue().parts().stream().anyMatch(Mini::isWire))
-                .map(entry -> BlockPos.of(entry.getKey())).toList();
+    /** The chunks with a shared space in them. */
+    List<ChunkPos> chunks() {
+        return byChunk.chunks();
     }
 
     public void forEachIn(ChunkPos chunk, BiConsumer<BlockPos, Cell> action) {

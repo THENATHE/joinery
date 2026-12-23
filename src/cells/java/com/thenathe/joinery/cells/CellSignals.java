@@ -4,6 +4,7 @@ import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -14,10 +15,18 @@ public final class CellSignals {
     /** Set while a piece is asked, so the question doesn't come back here for the whole space. */
     private static final ThreadLocal<Boolean> ASKING_PIECE = ThreadLocal.withInitial(() -> false);
 
+    private static final Direction[] DIRECTIONS = Direction.values();
+
     /** How far away a piece can be that powers dust: on the other side of a block beside it. */
     static final int REACH = 2;
 
     private CellSignals() {}
+
+    /** What a space gives in a direction, from what the block in the world gives there and the pieces beside it. */
+    public static int ofSpace(int signal, BlockState host, BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
+        boolean resting = signal > 0 && level instanceof Level loaded && RedstoneRule.restsAt(loaded, pos, host);
+        return resting ? 0 : Math.max(signal, ofParts(level, pos, direction, direct));
+    }
 
     /** The strongest signal the other pieces give in a direction, or zero. */
     public static int ofParts(BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
@@ -31,7 +40,7 @@ public final class CellSignals {
 
     private static int strongest(BlockGetter level, BlockPos pos, Direction direction, boolean direct, Predicate<BlockState> which) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell == null || ASKING_PIECE.get()) {
+        if (cell == null || ASKING_PIECE.get() || RedstoneRule.rests(level)) {
             return 0;
         }
         int strongest = 0;
@@ -53,7 +62,10 @@ public final class CellSignals {
     /** The strongest signal the other pieces give to the dust lying in their own space. */
     public static int intoOwnSpace(BlockGetter level, BlockPos pos) {
         int strongest = Pulses.fills(level, pos) ? 15 : 0;
-        for (Direction direction : Direction.values()) {
+        if (strongest == 15 || CellLevel.find(level, pos) == null) {
+            return strongest;
+        }
+        for (Direction direction : DIRECTIONS) {
             strongest = Math.max(strongest, strongest(level, pos, direction, false, state -> true));
         }
         return strongest;
@@ -66,7 +78,7 @@ public final class CellSignals {
      * torch in the next piece of dust's space.
      */
     public static int intoDust(BlockGetter level, BlockPos dust) {
-        if (!(level instanceof CellLevel cells)) {
+        if (!(level instanceof CellLevel cells) || RedstoneRule.rests(level)) {
             return 0;
         }
         boolean lines = cells.joinery$cells().mayHaveLinesNear(dust) && !PortBlock.areLinesSilent();
@@ -77,17 +89,21 @@ public final class CellSignals {
 
     private static int fromSwitches(BlockGetter level, BlockPos dust) {
         int strongest = intoOwnSpace(level, dust);
+        BlockPos.MutableBlockPos beside = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos beyond = new BlockPos.MutableBlockPos();
-        for (Direction towards : Direction.values()) {
-            BlockPos beside = dust.relative(towards);
+        for (Direction towards : DIRECTIONS) {
+            if (strongest == 15) {
+                return strongest;
+            }
+            beside.setWithOffset(dust, towards);
             strongest = Math.max(strongest, ofParts(level, beside, towards, false));
-            for (Direction onward : Direction.values()) {
-                if (strongest == 15) {
-                    return strongest;
-                }
-                int through = ofParts(level, beyond.setWithOffset(beside, onward), onward, true);
-                if (through > strongest && level.getBlockState(beside).isRedstoneConductor(level, beside)) {
-                    strongest = through;
+            if (strongest == 15 || !level.getBlockState(beside).isRedstoneConductor(level, beside)) {
+                continue;
+            }
+            for (Direction onward : DIRECTIONS) {
+                // The way back leads to the dust's own space, which has been counted.
+                if (onward != towards.getOpposite()) {
+                    strongest = Math.max(strongest, ofParts(level, beyond.setWithOffset(beside, onward), onward, true));
                 }
             }
         }

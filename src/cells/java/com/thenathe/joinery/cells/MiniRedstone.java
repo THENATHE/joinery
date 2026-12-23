@@ -1,7 +1,6 @@
 package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.cells.MiniDiodes.RepeaterStep;
-import com.thenathe.joinery.config.ServerSettings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,7 +23,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.DiodeBlock;
 import net.minecraft.world.level.block.ObserverBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ComparatorMode;
@@ -50,7 +51,16 @@ public final class MiniRedstone {
         final Set<BlockPos> touched = new LinkedHashSet<>();
         /** Spaces that look at their surroundings as soon as everything around them is loaded. */
         final Set<BlockPos> loaded = new LinkedHashSet<>();
+        /**
+         * Spaces of networks that were let down since the last tick. The dust around them is still fading, and would light
+         * them again at every step it takes, so until the tick ends they only count dust that has power of its own.
+         */
         final Set<BlockPos> lowered = new LinkedHashSet<>();
+        /**
+         * The strengths of the full-size dust around spaces whose lines were found in order with it. Emptied whenever any
+         * line changes, so what is in here still holds.
+         */
+        final Map<BlockPos, Long> inOrder = new HashMap<>();
         final MiniTicks<Spot> ticks = new MiniTicks<>();
         /** Chunks whose waits have changed since they were last written into the chunk. */
         final Set<ChunkPos> unsavedWaits = new HashSet<>();
@@ -64,7 +74,6 @@ public final class MiniRedstone {
     static void register() {
         Mini.register();
         ServerTickEvents.END_LEVEL_TICK.register(MiniRedstone::tick);
-        ServerSettings.whenFlowChanges(MiniRedstone::joinAnew);
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
             State state = state(level);
             // The waits that were going on when the chunk was put away go on. One that is overdue ends on the next tick.
@@ -82,9 +91,11 @@ public final class MiniRedstone {
             State state = state(level);
             saveWaits(level, state, chunk);
             state.unsavedWaits.remove(chunk.getPos());
+            state.inOrder.clear();
             state.ticks.waiting().keySet().stream().filter(spot -> chunk.getPos().contains(spot.pos())).toList().forEach(state.ticks::cancel);
         });
         ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> server.getAllLevels().forEach(MiniRedstone::saveWaits));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> STATES.clear());
     }
 
     /** Writes the waits of every chunk where they changed into that chunk, which saves them with the world. */
@@ -146,7 +157,9 @@ public final class MiniRedstone {
             state.lowered.clear();
             lowered.forEach(pos -> touched(level, pos));
         }
-        for (Spot spot : state.ticks.takeDue(level.getGameTime())) {
+        // While redstone rests its waits stand still, and end once it runs again.
+        List<Spot> due = RedstoneRule.rests(level) ? List.of() : state.ticks.takeDue(level.getGameTime());
+        for (Spot spot : due) {
             if (level.isLoaded(spot.pos()) && !level.shouldTickBlocksAt(spot.pos())) {
                 // The game's own repeaters stand still out there as well.
                 state.ticks.schedule(spot, level.getGameTime() + PAUSE);
@@ -185,6 +198,36 @@ public final class MiniRedstone {
         } finally {
             state.running = false;
         }
+    }
+
+    /**
+     * Full-size dust near a space changed. The game tells everything within two blocks of each step in the strength of
+     * dust, so a space hears of it dozens of times for one switch; mostly the dust its lines are joined to is as it was.
+     */
+    static void dustChanged(ServerLevel level, BlockPos pos) {
+        State state = state(level);
+        if (state.lowered.contains(pos)) {
+            return;
+        }
+        Long known = state.inOrder.get(pos);
+        if (known == null || known != dustAround(level, pos)) {
+            touched(level, pos);
+        }
+    }
+
+    /** The strengths of all full-size dust that lines in a space can be joined to: beside it and a block higher and lower. */
+    private static long dustAround(ServerLevel level, BlockPos pos) {
+        long strengths = 0;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = pos.relative(side);
+            for (int up = -1; up <= 1; up++) {
+                BlockPos at = beside.above(up);
+                BlockState state = level.isLoaded(at) ? level.getBlockState(at) : null;
+                boolean dust = state != null && state.getBlock() instanceof RedstoneWireBlock;
+                strengths = strengths << 4 | (dust ? state.getValue(RedstoneWireBlock.POWER) : 0);
+            }
+        }
+        return strengths;
     }
 
     /**
@@ -243,6 +286,21 @@ public final class MiniRedstone {
         }
     }
 
+    /** Lets all full-size dust and repeaters beside a space look again whether they are joined to it or locked from it. */
+    static void turnRedstoneBeside(ServerLevel level, BlockPos pos) {
+        if (!Mini.isPort(level.getBlockState(pos))) {
+            return;
+        }
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = pos.relative(side);
+            if (level.isLoaded(beside) && (level.getBlockState(beside).getBlock() instanceof DiodeBlock
+                    || Sharing.mustBeHost(level.getBlockState(beside)))) {
+                level.neighborShapeChanged(side.getOpposite(), beside, pos, level.getBlockState(pos), Block.UPDATE_ALL, 512);
+            }
+        }
+        turnDust(level, pos);
+    }
+
     /** What a space gives its surroundings may be different now, also through a block it powered. */
     private static void tellAround(ServerLevel level, BlockPos pos) {
         level.updateNeighborsAt(pos, Mini.port());
@@ -281,6 +339,9 @@ public final class MiniRedstone {
             }
             return;
         }
+        if (RedstoneRule.rests(level)) {
+            return;
+        }
         List<Spot> lines = new ArrayList<>();
         for (Piece piece : cell.parts()) {
             if (Mini.isWire(piece)) {
@@ -288,7 +349,11 @@ public final class MiniRedstone {
             }
         }
         if (!lines.isEmpty()) {
-            settleLines(level, lines);
+            long dust = dustAround(level, pos);
+            boolean onlyLines = cell.parts().stream().noneMatch(Mini::isDiode);
+            if (settleLines(level, lines) && onlyLines) {
+                state(level).inOrder.put(pos, dust);
+            }
         }
         Cell settled = CellLevel.of(level).get(pos);
         if (settled != null) {
@@ -300,19 +365,22 @@ public final class MiniRedstone {
         }
     }
 
-    private static void settleLines(ServerLevel level, List<Spot> starts) {
+    /** Returns true when the lines were in order already. */
+    private static boolean settleLines(ServerLevel level, List<Spot> starts) {
         MiniLinks.View view = MiniLinks.View.of(level);
         Lines lines = new Lines(level, view, false);
         Map<Spot, Integer> changes = WirePass.settle(lines, starts, Mini.MOST);
         if (changes.isEmpty()) {
-            return;
+            return true;
         }
+        state(level).inOrder.clear();
         boolean falls = changes.entrySet().stream().anyMatch(change -> change.getValue() < lines.strength(change.getKey()));
         if (falls && lines.drawsFromDust) {
             // A network that loses strength may only be held up by full-size dust that it lights itself. It is let
             // down to what it has without such dust, and looked at once more when the dust has had its turn.
             changes = WirePass.settle(new Lines(level, view, true), starts, Mini.MOST);
             starts.forEach(start -> state(level).lowered.add(start.pos()));
+            changes.keySet().forEach(line -> state(level).lowered.add(line.pos()));
         }
 
         // Each space is written once, whatever number of its lines changed.
@@ -361,6 +429,7 @@ public final class MiniRedstone {
                 }
             }
         }
+        return false;
     }
 
     private static boolean hasLinesOffTheFloor(ServerLevel level, BlockPos pos) {
@@ -372,6 +441,7 @@ public final class MiniRedstone {
     private static final class Lines implements WirePass.Net<Spot> {
         private final ServerLevel level;
         private final MiniLinks.View view;
+        private final Set<BlockPos> lowered;
         private final boolean dustStandingAlone;
         private final Map<BlockPos, Integer> dustAlone = new HashMap<>();
         boolean drawsFromDust;
@@ -380,6 +450,7 @@ public final class MiniRedstone {
             this.level = level;
             this.view = view;
             this.dustStandingAlone = dustStandingAlone;
+            this.lowered = state(level).lowered;
         }
 
         @Override
@@ -408,7 +479,7 @@ public final class MiniRedstone {
 
         @Override
         public int outside(Spot line) {
-            int dust = MiniPower.fromDust(level, line, dustStandingAlone, dustAlone);
+            int dust = MiniPower.fromDust(level, line, dustStandingAlone || lowered.contains(line.pos()), dustAlone);
             drawsFromDust |= dust > 0;
             return 2 * Math.max(dust, MiniPower.intoLine(level, line));
         }
@@ -531,22 +602,9 @@ public final class MiniRedstone {
         }
     }
 
-    /** The rule for lines over the edges of whole blocks was changed, so all lines look for what they join now. */
-    private static void joinAnew() {
-        for (ServerLevel level : List.copyOf(STATES.keySet())) {
-            for (BlockPos pos : CellLevel.of(level).withLines()) {
-                if (level.isLoaded(pos) && level.shouldTickBlocksAt(pos)) {
-                    spaceChanged(level, pos, true);
-                } else {
-                    state(level).loaded.add(pos);
-                }
-            }
-        }
-    }
-
     /** A click on a small repeater sets its delay, one on a small comparator its mode, as on the full-size ones. */
     public static InteractionResult use(ServerLevel level, BlockPos pos, Piece piece, Player player) {
-        if (!Mini.isDiode(piece) || !player.getAbilities().mayBuild) {
+        if (!Mini.isDiode(piece) || !player.getAbilities().mayBuild || RedstoneRule.rests(level)) {
             return InteractionResult.PASS;
         }
         Spot spot = Spot.of(pos, piece);
