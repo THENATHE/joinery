@@ -34,7 +34,9 @@ public final class Cells implements ModInitializer {
         CellStorage.register();
         CellNetworking.register();
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> CellStorage.load(level, chunk));
-        // After the line above: small redstone looks at the cells of a chunk once they are loaded.
+        // After the line above, and the rule before the waits of small redstone, which need their surroundings awake.
+        RedstoneRule.register();
+        // Small redstone looks at the cells of a chunk once they are loaded.
         MiniRedstone.register();
         ServerChunkEvents.CHUNK_UNLOAD.register(CellStorage::unload);
         ServerTickEvents.END_LEVEL_TICK.register(Cells::settleOrphans);

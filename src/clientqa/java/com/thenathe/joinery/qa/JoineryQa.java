@@ -96,6 +96,20 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("rest".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                new RestChecks(this).run();
+                game.close();
+                write();
+                return;
+            }
+            if ("timing".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                new TimingRun(this).run();
+                game.close();
+                write();
+                return;
+            }
             if ("leave-world".equals(System.getProperty("joinery.qa.scenario"))) {
                 leaveWorld();
                 write();
@@ -147,6 +161,7 @@ public final class JoineryQa implements FabricClientGameTest {
         anywhere();
         faults();
         new WallChecks(this).run();
+        new RestChecks(this).run();
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();

@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.cells.RedstoneRule;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.client.MountGhost;
 import com.thenathe.joinery.client.PieceMining;
@@ -99,7 +100,7 @@ abstract class MultiPlayerGameModeMixin {
         // The server uses a lever, button, pot or candle that was clicked, and sets a small repeater or comparator;
         // anything else in the space ignores the click.
         Piece piece = Cells.pieceAt(level, hit.getBlockPos(), hit.getLocation());
-        boolean switched = Sharing.reactsTo(piece.state(), stack, player) || Mini.isDiode(piece);
+        boolean switched = Sharing.reactsTo(piece.state(), stack, player) || Mini.isDiode(piece) && !RedstoneRule.rests(level);
         return switched ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 }

@@ -1,7 +1,6 @@
 package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.cells.MiniDiodes.RepeaterStep;
-import com.thenathe.joinery.config.ServerSettings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,6 +23,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.DiodeBlock;
 import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -64,7 +64,6 @@ public final class MiniRedstone {
     static void register() {
         Mini.register();
         ServerTickEvents.END_LEVEL_TICK.register(MiniRedstone::tick);
-        ServerSettings.whenFlowChanges(MiniRedstone::joinAnew);
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
             State state = state(level);
             // The waits that were going on when the chunk was put away go on. One that is overdue ends on the next tick.
@@ -85,6 +84,7 @@ public final class MiniRedstone {
             state.ticks.waiting().keySet().stream().filter(spot -> chunk.getPos().contains(spot.pos())).toList().forEach(state.ticks::cancel);
         });
         ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> server.getAllLevels().forEach(MiniRedstone::saveWaits));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> STATES.clear());
     }
 
     /** Writes the waits of every chunk where they changed into that chunk, which saves them with the world. */
@@ -146,7 +146,9 @@ public final class MiniRedstone {
             state.lowered.clear();
             lowered.forEach(pos -> touched(level, pos));
         }
-        for (Spot spot : state.ticks.takeDue(level.getGameTime())) {
+        // While redstone rests its waits stand still, and end once it runs again.
+        List<Spot> due = RedstoneRule.rests(level) ? List.of() : state.ticks.takeDue(level.getGameTime());
+        for (Spot spot : due) {
             if (level.isLoaded(spot.pos()) && !level.shouldTickBlocksAt(spot.pos())) {
                 // The game's own repeaters stand still out there as well.
                 state.ticks.schedule(spot, level.getGameTime() + PAUSE);
@@ -243,6 +245,21 @@ public final class MiniRedstone {
         }
     }
 
+    /** Lets all full-size dust and repeaters beside a space look again whether they are joined to it or locked from it. */
+    static void turnRedstoneBeside(ServerLevel level, BlockPos pos) {
+        if (!Mini.isPort(level.getBlockState(pos))) {
+            return;
+        }
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos beside = pos.relative(side);
+            if (level.isLoaded(beside) && (level.getBlockState(beside).getBlock() instanceof DiodeBlock
+                    || Sharing.mustBeHost(level.getBlockState(beside)))) {
+                level.neighborShapeChanged(side.getOpposite(), beside, pos, level.getBlockState(pos), Block.UPDATE_ALL, 512);
+            }
+        }
+        turnDust(level, pos);
+    }
+
     /** What a space gives its surroundings may be different now, also through a block it powered. */
     private static void tellAround(ServerLevel level, BlockPos pos) {
         level.updateNeighborsAt(pos, Mini.port());
@@ -279,6 +296,9 @@ public final class MiniRedstone {
                 // A port without anything to answer for.
                 level.removeBlock(pos, false);
             }
+            return;
+        }
+        if (RedstoneRule.rests(level)) {
             return;
         }
         List<Spot> lines = new ArrayList<>();
@@ -531,22 +551,9 @@ public final class MiniRedstone {
         }
     }
 
-    /** The rule for lines over the edges of whole blocks was changed, so all lines look for what they join now. */
-    private static void joinAnew() {
-        for (ServerLevel level : List.copyOf(STATES.keySet())) {
-            for (BlockPos pos : CellLevel.of(level).withLines()) {
-                if (level.isLoaded(pos) && level.shouldTickBlocksAt(pos)) {
-                    spaceChanged(level, pos, true);
-                } else {
-                    state(level).loaded.add(pos);
-                }
-            }
-        }
-    }
-
     /** A click on a small repeater sets its delay, one on a small comparator its mode, as on the full-size ones. */
     public static InteractionResult use(ServerLevel level, BlockPos pos, Piece piece, Player player) {
-        if (!Mini.isDiode(piece) || !player.getAbilities().mayBuild) {
+        if (!Mini.isDiode(piece) || !player.getAbilities().mayBuild || RedstoneRule.rests(level)) {
             return InteractionResult.PASS;
         }
         Spot spot = Spot.of(pos, piece);

@@ -42,7 +42,13 @@ Without a key held or switched on, clicks place blocks as they always have.
   or button powers dust in its own space. A redstone torch takes a quarter, or hangs on a wall of the space, and powers all
   redstone in its space while it is lit: full-size dust, small lines, and small repeaters and comparators whichever way
   they face. It goes out when the block it stands on or hangs from is powered. What it lights in its own space doesn't
-  put it out; a lever or button there does. A world rule turns all of this off.
+  put it out; a lever or button there does.
+- **The redstone rule.** "Redstone" in the world rules is the master switch for everything here that has to do with
+  redstone. Off, redstone parts only place as they do without the mod, and what is already built rests: levers and
+  buttons in shared spaces can't be used, torches there power nothing, small lines and lines on walls are dark, small
+  repeaters, comparators and observers do nothing, and the probe does nothing. Every piece stays where it is and can be
+  mined. Switched on again, all of it goes on from where it stopped. Ordinary redstone outside shared spaces, and
+  the client setting that only draws lines over edges, don't go by this rule. A torch that rests still burns and gives light.
 - **Small redstone.** With shared placing on, redstone dust, repeaters and comparators go into the quarter you aim
   at, at half size, on the floor or on a slab or carpet in the space. Small dust joins the small dust half a block
   away, in the same space or the next, and carries a signal fifteen blocks as usual: it loses one step of strength
@@ -69,14 +75,14 @@ Without a key held or switched on, clicks place blocks as they always have.
   repeater or comparator, which points the way you look along the wall. Wall dust joins dust on the same wall, around
   corners to the next one, down to the floor and over the top of the block, also where the game's own dust lies there,
   and powers the block it lies on and what it runs into. It needs a whole, sturdy face, as dust does on the floor. A
-  world rule, "Redstone on walls", is on by default; it needs "Redstone in shared spaces" as well.
+  world rule, "Redstone on walls", is on by default; it needs "Redstone" as well.
 - **Redstone over edges.** A second world rule, "Redstone runs over edges", is off by default because it joins lines
   that are already built. With it on, small lines also run up and down whole blocks as full-size dust does. Dust is
   drawn without a break up towers of slabs and other steps the game leaves bare, and a small line runs over to the
   middle where it meets full-size dust.
 - **Small observers.** With small redstone, an observer goes in at an eighth of a space. It watches the eighth in front
   of it, be that a block or a single piece, and gives its pulse out of its back to small lines, full-size dust or
-  whatever is there. It goes by "Redstone in shared spaces", like the small repeater.
+  whatever is there. It goes by "Redstone", like the small repeater.
 - **Carpets.** A carpet lies under and around almost anything that leaves some floor free: top slabs, upside-down
   stairs, corner pieces, fence posts, scaffolding and beds. Blocks that keep things inside, such as chests, are left out.
 - **Shapes.** Blocks, stairs, slabs and walls of one material are one family and swap one for one. Every slab also
@@ -102,7 +108,7 @@ It also works on a server without Joinery. "Place anywhere in the space" puts a 
 space you click, without aiming at a quarter. "Redstone with shared placing" chooses between small redstone in a
 quarter and full-size dust that takes the whole space. Operators can also turn shared spaces, off-grid hanging or the
 redstone probe off for the whole world and limit how many blocks fit in a space. That leaves everything already built
-as it is.
+as it is. Only the redstone rule also stops what is built, for as long as it is off.
 
 The files are `config/joinery-client.json` and `config/joinery-server.json`.
 

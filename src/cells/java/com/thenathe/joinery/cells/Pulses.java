@@ -138,7 +138,7 @@ public final class Pulses {
     }
 
     private static List<Running> in(BlockGetter level) {
-        return any && level instanceof ServerLevel serverLevel ? RUNNING.getOrDefault(serverLevel, List.of()) : List.of();
+        return any && level instanceof ServerLevel serverLevel && !RedstoneRule.rests(level) ? RUNNING.getOrDefault(serverLevel, List.of()) : List.of();
     }
 
     static boolean anyIn(BlockGetter level) {

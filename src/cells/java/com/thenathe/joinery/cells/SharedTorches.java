@@ -44,7 +44,7 @@ final class SharedTorches {
     /** True when a lit torch stands or hangs in the space, whether or not it is the block in the world. */
     static boolean powers(ServerLevel level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
-        if (cell == null) {
+        if (cell == null || RedstoneRule.rests(level)) {
             return false;
         }
         for (Piece part : cell.parts()) {
@@ -63,7 +63,7 @@ final class SharedTorches {
     static void look(ServerLevel level, BlockPos pos) {
         Cell cell = CellLevel.of(level).get(pos);
         // Where the game doesn't tick blocks, what a torch looks at may lie in a chunk that isn't loaded.
-        if (cell == null || !level.shouldTickBlocksAt(pos)) {
+        if (cell == null || !level.shouldTickBlocksAt(pos) || RedstoneRule.rests(level)) {
             return;
         }
         for (Piece piece : cell.parts()) {
@@ -82,6 +82,9 @@ final class SharedTorches {
      * those. The game itself tells it, and the torch only looks now and then in case another mod doesn't.
      */
     static void tick(ServerLevel level) {
+        if (RedstoneRule.rests(level)) {
+            return;
+        }
         Map<Spot, Long> burnedOut = BURNED_OUT.get(level);
         if (burnedOut != null) {
             List<Spot> rested = burnedOut.keySet().stream().filter(spot -> burnedOut.get(spot) <= level.getGameTime()).toList();
@@ -102,7 +105,7 @@ final class SharedTorches {
     /** The wait of the torches of one kind in a space is over. */
     static void tick(ServerLevel level, BlockPos pos, Block kind) {
         Cell cell = CellLevel.of(level).get(pos);
-        if (cell == null) {
+        if (cell == null || RedstoneRule.rests(level)) {
             return;
         }
         for (Piece torch : cell.parts()) {

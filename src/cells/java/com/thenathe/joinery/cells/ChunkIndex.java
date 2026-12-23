@@ -1,5 +1,6 @@
 package com.thenathe.joinery.cells;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +29,10 @@ final class ChunkIndex {
                 return positions.isEmpty() ? null : positions;
             });
         }
+    }
+
+    List<ChunkPos> chunks() {
+        return chunks.keySet().stream().map(ChunkPos::unpack).toList();
     }
 
     Set<Long> in(ChunkPos chunk) {

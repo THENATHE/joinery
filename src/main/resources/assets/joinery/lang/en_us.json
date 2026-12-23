@@ -125,7 +125,7 @@
     "joinery.setting.pieces_per_space": "Blocks per space",
     "joinery.setting.pieces_per_space.description": "The most blocks one space can hold. Fuller spaces that are already built stay as they are.",
     "joinery.setting.redstone_pieces": "Redstone",
-    "joinery.setting.redstone_pieces.description": "The master rule for every redstone change: levers, buttons, torches and dust that share a space, small dust, repeaters, comparators and observers, redstone on walls, lines over edges and the redstone probe. Off, every redstone part only places the way it does without this mod, whatever the three rules below say.",
+    "joinery.setting.redstone_pieces.description": "The master rule for every redstone change: levers, buttons, torches and dust that share a space, small dust, repeaters, comparators and observers, redstone on walls, lines over edges and the redstone probe. Off, every redstone part only places the way it does without this mod, whatever the three rules below say, and what is already built rests: it stays where it is but gives no signal and can't be switched. On again, it goes on from where it stopped.",
     "joinery.setting.redstone_probe": "Redstone probe",
     "joinery.setting.redstone_probe.description": "Lets players craft and use the redstone probe: a right click gives a spot one tick of redstone power, a left click shows what the redstone there is doing. Off, the recipe gives nothing and probes that were already made do nothing. Needs the Redstone rule.",
     "joinery.setting.wall_redstone": "Redstone on walls",

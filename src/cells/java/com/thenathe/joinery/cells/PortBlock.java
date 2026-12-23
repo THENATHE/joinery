@@ -77,6 +77,9 @@ public final class PortBlock extends Block {
 
     @Override
     protected int getSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+        if (RedstoneRule.rests(level)) {
+            return 0;
+        }
         boolean lines = !LINES_SILENT.get();
         return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), lines, lines && !dustIsAsking());
     }
@@ -87,6 +90,9 @@ public final class PortBlock extends Block {
      */
     @Override
     protected int getDirectSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+        if (RedstoneRule.rests(level)) {
+            return 0;
+        }
         boolean lines = !LINES_SILENT.get() && !dustIsAsking();
         return MiniLinks.emitted(MiniLinks.View.of(level), pos, direction.getOpposite(), lines);
     }
@@ -94,7 +100,7 @@ public final class PortBlock extends Block {
     /** Dust beside the space lies on the floor, so it turns to what lies on the floor in here and not to lines on walls. */
     @Override
     protected boolean shouldRedstoneWireConnectTo(BlockState state, BlockGetter level, BlockPos pos, @Nullable Direction direction) {
-        return direction != null && MiniLinks.takesDust(MiniLinks.View.of(level), pos, direction);
+        return direction != null && !RedstoneRule.rests(level) && MiniLinks.takesDust(MiniLinks.View.of(level), pos, direction);
     }
 
     /** The game's own dust stops giving signals while it asks what powers it; that is how it is known to be asking. */

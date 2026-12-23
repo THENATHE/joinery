@@ -4,6 +4,7 @@ import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -19,6 +20,12 @@ public final class CellSignals {
 
     private CellSignals() {}
 
+    /** What a space gives in a direction, from what the block in the world gives there and the pieces beside it. */
+    public static int ofSpace(int signal, BlockState host, BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
+        boolean resting = signal > 0 && level instanceof Level loaded && RedstoneRule.restsAt(loaded, pos, host);
+        return resting ? 0 : Math.max(signal, ofParts(level, pos, direction, direct));
+    }
+
     /** The strongest signal the other pieces give in a direction, or zero. */
     public static int ofParts(BlockGetter level, BlockPos pos, Direction direction, boolean direct) {
         return Math.max(Pulses.signal(level, pos, direction, direct), strongest(level, pos, direction, direct, state -> true));
@@ -31,7 +38,7 @@ public final class CellSignals {
 
     private static int strongest(BlockGetter level, BlockPos pos, Direction direction, boolean direct, Predicate<BlockState> which) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell == null || ASKING_PIECE.get()) {
+        if (cell == null || ASKING_PIECE.get() || RedstoneRule.rests(level)) {
             return 0;
         }
         int strongest = 0;
@@ -66,7 +73,7 @@ public final class CellSignals {
      * torch in the next piece of dust's space.
      */
     public static int intoDust(BlockGetter level, BlockPos dust) {
-        if (!(level instanceof CellLevel cells)) {
+        if (!(level instanceof CellLevel cells) || RedstoneRule.rests(level)) {
             return 0;
         }
         boolean lines = cells.joinery$cells().mayHaveLinesNear(dust) && !PortBlock.areLinesSilent();

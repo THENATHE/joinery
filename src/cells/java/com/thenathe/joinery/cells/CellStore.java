@@ -107,10 +107,9 @@ public final class CellStore {
         return observers.mayHaveNear(pos, 1);
     }
 
-    /** The spaces that have a line of Joinery's own in them. */
-    List<BlockPos> withLines() {
-        return cells.entrySet().stream().filter(entry -> entry.getValue().parts().stream().anyMatch(Mini::isWire))
-                .map(entry -> BlockPos.of(entry.getKey())).toList();
+    /** The chunks with a shared space in them. */
+    List<ChunkPos> chunks() {
+        return byChunk.chunks();
     }
 
     public void forEachIn(ChunkPos chunk, BiConsumer<BlockPos, Cell> action) {

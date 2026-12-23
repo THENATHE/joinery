@@ -130,6 +130,14 @@ public final class Mini {
         return wire.withData(strength).withState(wire.state().setValue(RedstoneWireBlock.POWER, (strength + 1) / 2));
     }
 
+    /** What a piece looks like while redstone in shared spaces rests: dark, whatever it goes on with afterwards. */
+    public static Piece atRest(Piece piece) {
+        if (!is(piece)) {
+            return piece;
+        }
+        return isWire(piece) ? wire(piece, 0) : piece.withData(0).withState(piece.state().setValue(BlockStateProperties.POWERED, false));
+    }
+
     /** The side a repeater, comparator or observer gives its signal to. */
     public static Direction output(Piece diode) {
         if (isObserver(diode)) {

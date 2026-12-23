@@ -30,8 +30,8 @@ public final class JoinerySettings {
         ServerSettings settings = ServerSettings.fromJson(payload.json());
         ServerSettings.setReceived(settings);
         mayEditServer = payload.mayEdit();
-        if (before != null && before.joinsOverEdges() != settings.joinsOverEdges()) {
-            // Lines everywhere are joined another way now, though no block has changed.
+        if (before != null && (before.joinsOverEdges() != settings.joinsOverEdges() || before.redstonePieces != settings.redstonePieces)) {
+            // Lines everywhere are joined another way now, or go dark, though no block has changed.
             Minecraft.getInstance().levelExtractor.allChanged();
         }
     }

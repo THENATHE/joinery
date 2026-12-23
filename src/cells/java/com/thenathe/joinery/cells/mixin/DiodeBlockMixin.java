@@ -3,6 +3,7 @@ package com.thenathe.joinery.cells.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
+import com.thenathe.joinery.cells.RedstoneRule;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -23,7 +24,7 @@ abstract class DiodeBlockMixin {
 
     @ModifyReturnValue(method = "getAlternateSignal", at = @At("RETURN"))
     private int joinery$fromSmallDiodes(int signal, SignalGetter level, BlockPos pos, BlockState state) {
-        if (!sideInputDiodesOnly()) {
+        if (!sideInputDiodesOnly() || RedstoneRule.rests(level)) {
             // A comparator takes any signal at its side, and gets the small pieces' through the block of their space.
             return signal;
         }

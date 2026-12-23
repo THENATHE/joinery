@@ -44,6 +44,9 @@ public final class CellStorage {
     private static final AttachmentType<List<Wait>> WAITS =
             AttachmentRegistry.createPersistent(Shapes.id("small_redstone_waits"), Wait.CODEC.listOf());
 
+    /** On a chunk where the redstone in shared spaces rests, as its surroundings were last told. */
+    private static final AttachmentType<Boolean> RESTING = AttachmentRegistry.createPersistent(Shapes.id("redstone_rests"), Codec.BOOL);
+
     /** Chunks whose spaces have changed since they were last written into the chunk. */
     private static final Map<ServerLevel, Set<ChunkPos>> UNWRITTEN = new WeakHashMap<>();
 
@@ -90,6 +93,14 @@ public final class CellStorage {
             write(level, chunk);
         }
         CellLevel.of(level).removeChunk(chunk.getPos());
+    }
+
+    static boolean isResting(LevelChunk chunk) {
+        return chunk.getAttachedOrElse(RESTING, false);
+    }
+
+    static void setResting(LevelChunk chunk, boolean resting) {
+        chunk.setAttached(RESTING, resting ? true : null);
     }
 
     static List<Wait> waits(LevelChunk chunk) {

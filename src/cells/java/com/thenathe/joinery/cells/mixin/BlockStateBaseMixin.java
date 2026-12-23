@@ -10,11 +10,14 @@ import com.thenathe.joinery.cells.CellSignals;
 import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.cells.CopperParts;
 import com.thenathe.joinery.cells.Posts;
+import com.thenathe.joinery.cells.RedstoneRule;
 import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -29,6 +32,7 @@ import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.redstone.Orientation;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
@@ -130,12 +134,20 @@ abstract class BlockStateBaseMixin {
 
     @ModifyReturnValue(method = "getSignal", at = @At("RETURN"))
     private int joinery$signalOfPieces(int signal, BlockGetter level, BlockPos pos, Direction direction) {
-        return Math.max(signal, CellSignals.ofParts(level, pos, direction, false));
+        return CellSignals.ofSpace(signal, asState(), level, pos, direction, false);
     }
 
     @ModifyReturnValue(method = "getDirectSignal", at = @At("RETURN"))
     private int joinery$directSignalOfPieces(int signal, BlockGetter level, BlockPos pos, Direction direction) {
-        return Math.max(signal, CellSignals.ofParts(level, pos, direction, true));
+        return CellSignals.ofSpace(signal, asState(), level, pos, direction, true);
+    }
+
+    /** While redstone in shared spaces rests, a lever or button there can't be switched, whichever piece is the block in the world. */
+    @Inject(method = "useWithoutItem", at = @At("HEAD"), cancellable = true)
+    private void joinery$leaveRestingSwitch(Level level, Player player, BlockHitResult hit, CallbackInfoReturnable<InteractionResult> callback) {
+        if (RedstoneRule.restsAt(level, hit.getBlockPos(), asState())) {
+            callback.setReturnValue(InteractionResult.PASS);
+        }
     }
 
     /** A block raised onto another piece of its space stands on that piece, whatever is under the space. */
