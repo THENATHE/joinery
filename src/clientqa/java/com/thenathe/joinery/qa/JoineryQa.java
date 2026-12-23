@@ -2252,8 +2252,8 @@ public final class JoineryQa implements FabricClientGameTest {
         check("and nothing with the world rule off", crafted(Items.GOLD_INGOT, Items.REDSTONE, Items.AIR, Items.FLINT).isEmpty(), "");
         setProbeRule(true);
         setRedstoneRule(false);
-        check("the rule for redstone in shared spaces doesn't matter to it",
-                crafted(Items.GOLD_INGOT, Items.REDSTONE, Items.AIR, Items.FLINT).is(probe), "");
+        check("and nothing with the master redstone rule off",
+                crafted(Items.GOLD_INGOT, Items.REDSTONE, Items.AIR, Items.FLINT).isEmpty(), "");
         setRedstoneRule(true);
     }
 
@@ -2366,10 +2366,11 @@ public final class JoineryQa implements FabricClientGameTest {
         setProbeRule(true);
         setRedstoneRule(false);
         stand(452.5, -60, 1.2, 0, 30);
-        int separate = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        int mastered = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
         setRedstoneRule(true);
-        check("with its rule off the probe does nothing, and the other redstone rule doesn't matter", ruled == 0 && separate == 2,
-                before + " " + ruled + " " + separate);
+        int back = probed(452.5, -59.95, 3.5, shows(452, -60, 3, "power=15"));
+        check("with its rule or the master redstone rule off the probe does nothing", ruled == 0 && mastered == 0 && back == 2,
+                before + " " + ruled + " " + mastered + " " + back);
     }
 
     /** Quarter-size pieces get the tick one at a time. */

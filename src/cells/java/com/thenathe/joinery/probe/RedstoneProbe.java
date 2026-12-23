@@ -81,7 +81,7 @@ public final class RedstoneProbe implements ModInitializer {
 
     /** Whether clicks with this hand are the probe's: it is held there, and the world has it switched on. */
     public static boolean isInUse(Player player, InteractionHand hand) {
-        return player.getItemInHand(hand).is(ITEM) && !player.isSpectator() && ServerSettings.in(player.level()).redstoneProbe;
+        return player.getItemInHand(hand).is(ITEM) && !player.isSpectator() && ServerSettings.in(player.level()).allowsProbe();
     }
 
     private static void pulse(ServerPlayer player, InteractionHand hand, BlockHitResult hit) {

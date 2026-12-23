@@ -30,7 +30,7 @@ public final class JoinerySettings {
         ServerSettings settings = ServerSettings.fromJson(payload.json());
         ServerSettings.setReceived(settings);
         mayEditServer = payload.mayEdit();
-        if (before != null && before.flowingRedstone != settings.flowingRedstone) {
+        if (before != null && before.joinsOverEdges() != settings.joinsOverEdges()) {
             // Lines everywhere are joined another way now, though no block has changed.
             Minecraft.getInstance().levelExtractor.allChanged();
         }
@@ -49,8 +49,12 @@ public final class JoinerySettings {
         boolean editable = inForce != null && (!inWorld || mayEditServer);
         ServerSettings edited = editable ? ServerSettings.fromJson(inForce.toJson()) : null;
 
+        boolean drawnOverEdges = client.redstoneDrawnOverEdges;
         Runnable save = () -> {
             ClientConfig.save();
+            if (client.redstoneDrawnOverEdges != drawnOverEdges && Minecraft.getInstance().level != null) {
+                Minecraft.getInstance().levelExtractor.allChanged();
+            }
             if (!editable || edited.toJson().equals(inForce.toJson())) {
                 return;
             }
@@ -83,6 +87,8 @@ public final class JoinerySettings {
                 .add(Setting.choice("small_redstone", defaults.smallRedstone ? 0 : 1,
                         List.of(Component.translatable("joinery.small_redstone.small"), Component.translatable("joinery.small_redstone.full")),
                         () -> config.smallRedstone ? 0 : 1, value -> config.smallRedstone = value == 0))
+                .add(toggle("redstone_drawn_over_edges", defaults.redstoneDrawnOverEdges, () -> config.redstoneDrawnOverEdges,
+                        value -> config.redstoneDrawnOverEdges = value))
                 .caption("mounts")
                 .add(Setting.choice("mount_step", MOUNT_STEPS.indexOf(defaults.mountStep),
                         MOUNT_STEPS.stream().<Component>map(step -> Component.translatable("joinery.mount_step." + step)).toList(),

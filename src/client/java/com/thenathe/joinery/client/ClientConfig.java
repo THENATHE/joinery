@@ -41,6 +41,8 @@ public final class ClientConfig {
     public boolean autoPlace = false;
     /** With shared placing on, dust, repeaters and comparators go into a quarter at half size. */
     public boolean smallRedstone = true;
+    /** Looks only: dust is drawn running up steps the game leaves bare, and small lines over to full-size dust. */
+    public boolean redstoneDrawnOverEdges = true;
     /** In sixteenths of a block. */
     public int mountStep = 4;
 

@@ -101,7 +101,7 @@ public record SharePlan(BlockPos pos, Piece piece, Piece host) {
 
         SharedPlacement context = new SharedPlacement(player, hand, stack, hit, target);
         SharePlan plan;
-        boolean onWall = !isObserver(held) && (mini || Sharing.mustBeHost(held)) && face != Direction.UP && ServerSettings.in(level).wallRedstone;
+        boolean onWall = !isObserver(held) && (mini || Sharing.mustBeHost(held)) && face != Direction.UP && ServerSettings.in(level).allowsWallRedstone();
         int depth = onWall ? depthAt(face.getOpposite(), aim, host, parts, hitInCell) : 0;
         if (onWall && (depth > 0 || CellChanges.holdsRedstone(level, target, face.getOpposite()))) {
             plan = redstoneOnWall(target, held, face.getOpposite(), depth, mini, player, host, parts, aim, auto);

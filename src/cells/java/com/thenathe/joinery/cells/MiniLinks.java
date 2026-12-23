@@ -60,7 +60,7 @@ public final class MiniLinks {
 
                 @Override
                 public boolean flows() {
-                    return level instanceof Level loaded && ServerSettings.in(loaded).flowingRedstone;
+                    return level instanceof Level loaded && ServerSettings.in(loaded).joinsOverEdges();
                 }
             };
         }

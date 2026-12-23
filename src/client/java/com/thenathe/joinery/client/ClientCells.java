@@ -40,7 +40,7 @@ final class ClientCells {
             @Override
             public boolean flows() {
                 ServerSettings rules = ServerSettings.received();
-                return rules != null && rules.flowingRedstone;
+                return rules != null && rules.joinsOverEdges();
             }
         };
     }

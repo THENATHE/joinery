@@ -27,19 +27,31 @@ public final class ServerSettings {
     public int piecesPerSpace = MOST_PIECES;
     public boolean offGridMounts = true;
     /**
-     * Levers, buttons and redstone dust in shared spaces, and quarter-size dust, repeaters and comparators. Off, every
-     * redstone part only places as in vanilla.
+     * The master rule for redstone: levers, buttons, torches and dust in shared spaces, quarter-size dust, repeaters,
+     * comparators and observers, and the three rules below. Off, every redstone part only places as in vanilla.
      */
     public boolean redstonePieces = true;
     /** The redstone probe. Off, its recipe gives nothing and the item does nothing. */
     public boolean redstoneProbe = true;
-    /** Dust of either size and quarter-size repeaters and comparators on walls and ceilings. Needs the rule above as well. */
+    /** Dust of either size and quarter-size repeaters and comparators on walls and ceilings. */
     public boolean wallRedstone = true;
     /**
-     * Lines join over the edge of a whole block and are drawn running over it, and small observers can be placed. Off by default, because lines that lie
-     * near each other in a world that is already built would be joined by it.
+     * Lines join over the edge of a whole block. Off by default, because lines that lie near each other in a world
+     * that is already built would be joined by it.
      */
     public boolean flowingRedstone = false;
+
+    public boolean allowsProbe() {
+        return redstonePieces && redstoneProbe;
+    }
+
+    public boolean allowsWallRedstone() {
+        return redstonePieces && wallRedstone;
+    }
+
+    public boolean joinsOverEdges() {
+        return redstonePieces && flowingRedstone;
+    }
 
     public static ServerSettings get() {
         if (current == null) {
@@ -63,7 +75,7 @@ public final class ServerSettings {
     }
 
     public static void replace(ServerSettings settings) {
-        boolean flowChanges = get().flowingRedstone != settings.flowingRedstone;
+        boolean flowChanges = get().joinsOverEdges() != settings.joinsOverEdges();
         current = settings;
         save(settings);
         if (flowChanges) {

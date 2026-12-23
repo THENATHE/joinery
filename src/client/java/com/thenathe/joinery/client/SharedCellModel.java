@@ -108,7 +108,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
 
     /** Whether dust that lies in a space of its own may run up a step the game draws nothing on. */
     private static boolean runsOverSteps(BlockAndTintGetter level, BlockPos pos, BlockState state) {
-        return state.getBlock() instanceof RedstoneWireBlock && !PieceDrawing.isActive() && ClientCells.view(level).flows()
+        return state.getBlock() instanceof RedstoneWireBlock && !PieceDrawing.isActive() && ClientConfig.get().redstoneDrawnOverEdges
                 && level.getBlockState(pos) == state;
     }
 
@@ -149,7 +149,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
             MiniLinks.climbs(view, Spot.of(pos, lying)).forEach((side, rise) -> Risers.emit(look, Faces.toFloor(surface, side),
                     (float) (piece.dx() / 16.0 - shift.x), (float) (piece.dy() / 16.0 - shift.y), (float) (piece.dz() / 16.0 - shift.z),
                     size, rise / 16f, emitter, level, pos, random));
-            if (view.flows() && size < 1) {
+            if (ClientConfig.get().redstoneDrawnOverEdges && size < 1) {
                 MiniLinks.meetsMiddle(view, Spot.of(pos, lying)).forEach(side -> Risers.emitToMiddle(look, Faces.toFloor(surface, side),
                         piece, shift, emitter, level, pos, random));
             }

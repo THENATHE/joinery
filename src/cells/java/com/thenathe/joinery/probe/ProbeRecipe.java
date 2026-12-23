@@ -24,7 +24,7 @@ public record ProbeRecipe(ShapelessRecipe recipe) implements CraftingRecipe {
 
     @Override
     public boolean matches(CraftingInput input, Level level) {
-        return ServerSettings.in(level).redstoneProbe && recipe.matches(input, level);
+        return ServerSettings.in(level).allowsProbe() && recipe.matches(input, level);
     }
 
     @Override
