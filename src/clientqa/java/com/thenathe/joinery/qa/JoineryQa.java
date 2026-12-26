@@ -105,6 +105,13 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("rails".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                new RailChecks(this).run();
+                game.close();
+                write();
+                return;
+            }
             if ("timing".equals(System.getProperty("joinery.qa.scenario"))) {
                 openWorld();
                 new TimingRun(this).run();
@@ -140,7 +147,7 @@ public final class JoineryQa implements FabricClientGameTest {
         write();
     }
 
-    /** The scenario "play" leaves out what "walls" and "rest" run on their own, for a machine too busy to do it all in one go. */
+    /** The scenario "play" leaves out what "walls", "rest" and "rails" run on their own, for a machine too busy to do it all in one go. */
     private static boolean inParts() {
         return "play".equals(System.getProperty("joinery.qa.scenario"));
     }
@@ -172,6 +179,7 @@ public final class JoineryQa implements FabricClientGameTest {
         if (!inParts()) {
             new WallChecks(this).run();
             new RestChecks(this).run();
+            new RailChecks(this).run();
         }
         mounts();
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
@@ -1984,7 +1992,7 @@ public final class JoineryQa implements FabricClientGameTest {
         check("the rail of a wall blocks the way", solidAt(first, true, 0.75, 1.4, 0.75) && !solidAt(first, true, 0.75, 0.8, 0.25), "");
         check("an ordinary wall holds out an arm to a wall on its side", dustAt(219).contains("west=low") && dustAt(224).contains("west=low"),
                 dustAt(219) + dustAt(224));
-        check("the arm runs on to it", solidAt(first.east(), false, 0.95, 0.8, 0.4), "");
+        check("the arm runs on to it", solidAt(first.east(), false, 0.95, 0.8, 0.65), "");
         check("and none to one on the far side", dustAt(222).contains("cobblestone_wall") && dustAt(222).contains("east=none")
                 && dustAt(222).contains("up=true"), dustAt(222));
         stand(218.5, -57, 0.5, 0, 45);
