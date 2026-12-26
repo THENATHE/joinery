@@ -24,6 +24,11 @@ final class ClientCells {
         return level == null ? null : CellLevel.of(level).get(pos);
     }
 
+    static boolean mayHavePostsNear(BlockPos pos) {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level != null && CellLevel.of(level).mayHavePostsNear(pos);
+    }
+
     /** The cells and blocks around a block that is being drawn. */
     static MiniLinks.View view(BlockGetter level) {
         return MiniLinks.View.steady(new MiniLinks.View() {

@@ -12,8 +12,10 @@ import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.RedstoneSide;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
  * What a line of Joinery's own joins and where it points: quarter-size ones, and full-size ones on walls. The server
@@ -93,6 +96,37 @@ public final class MiniLinks {
                 /** Whether the server's thread asks about a level of its own, and not a chunk that is being drawn or the like. */
                 private boolean isServersOwn() {
                     return level instanceof ServerLevel server && server.getServer().isSameThread();
+                }
+            };
+        }
+
+        /**
+         * A look at one place and what is right around it, for a question asked very often: it keeps the chunk it last
+         * looked in. Only for one piece of work, as chunks come and go.
+         */
+        static View near(BlockGetter level) {
+            View view = of(level);
+            if (!(level instanceof ServerLevel server) || !server.getServer().isSameThread()) {
+                return view;
+            }
+            CellStore store = CellLevel.of(level);
+            return new View() {
+                private LevelChunk chunk;
+                private long chunkPos;
+
+                @Override
+                public Cell cell(BlockPos pos) {
+                    return store.get(pos);
+                }
+
+                @Override
+                public BlockState block(BlockPos pos) {
+                    long wanted = ChunkPos.pack(pos);
+                    if (chunk == null || chunkPos != wanted) {
+                        chunk = server.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+                        chunkPos = wanted;
+                    }
+                    return chunk == null || server.isOutsideBuildHeight(pos) ? Blocks.AIR.defaultBlockState() : chunk.getBlockState(pos);
                 }
             };
         }

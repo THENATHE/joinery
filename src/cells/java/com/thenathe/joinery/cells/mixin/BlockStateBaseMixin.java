@@ -9,6 +9,7 @@ import com.thenathe.joinery.cells.CellLevel;
 import com.thenathe.joinery.cells.CellSignals;
 import com.thenathe.joinery.cells.Cells;
 import com.thenathe.joinery.cells.CopperParts;
+import com.thenathe.joinery.cells.Fencing;
 import com.thenathe.joinery.cells.Posts;
 import com.thenathe.joinery.cells.RedstoneRule;
 import java.util.function.BiConsumer;
@@ -43,7 +44,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** A shared space is as big and as solid as everything in it. Pieces measure themselves outside any level. */
+/** A shared space is as big and as solid as everything in it, and an ordinary fence beside one has its rails to it. Pieces measure themselves outside any level. */
 @Mixin(BlockBehaviour.BlockStateBase.class)
 abstract class BlockStateBaseMixin {
     @Shadow protected abstract BlockState asState();
@@ -52,8 +53,9 @@ abstract class BlockStateBaseMixin {
             at = @At("HEAD"), cancellable = true)
     private void joinery$sharedOutline(BlockGetter level, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> callback) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell != null) {
-            callback.setReturnValue(cell.outline(asState(), level, pos));
+        VoxelShape shape = cell != null ? cell.outline(asState(), level, pos) : Fencing.beside(level, pos, asState(), false);
+        if (shape != null) {
+            callback.setReturnValue(shape);
         }
     }
 
@@ -61,8 +63,9 @@ abstract class BlockStateBaseMixin {
             at = @At("HEAD"), cancellable = true)
     private void joinery$sharedCollision(BlockGetter level, BlockPos pos, CallbackInfoReturnable<VoxelShape> callback) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell != null) {
-            callback.setReturnValue(cell.collision(asState(), level, pos));
+        VoxelShape shape = cell != null ? cell.collision(asState(), level, pos) : Fencing.beside(level, pos, asState(), true);
+        if (shape != null) {
+            callback.setReturnValue(shape);
         }
     }
 
@@ -70,8 +73,9 @@ abstract class BlockStateBaseMixin {
             at = @At("HEAD"), cancellable = true)
     private void joinery$sharedCollisionFor(BlockGetter level, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> callback) {
         Cell cell = CellLevel.find(level, pos);
-        if (cell != null) {
-            callback.setReturnValue(cell.collision(asState(), level, pos));
+        VoxelShape shape = cell != null ? cell.collision(asState(), level, pos) : Fencing.beside(level, pos, asState(), true);
+        if (shape != null) {
+            callback.setReturnValue(shape);
         }
     }
 

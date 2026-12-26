@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 
@@ -17,6 +18,7 @@ import net.minecraft.world.level.ChunkPos;
  */
 public final class CellStore {
     private static final int FILTER_BITS = 1 << 18;
+    private static final int MOST_FENCES = 4096;
     private static final long NOWHERE = Long.MIN_VALUE;
 
     /** By {@link #key}. */
@@ -28,7 +30,10 @@ public final class CellStore {
     private final NearIndex signals = new NearIndex();
     private final NearIndex lines = new NearIndex();
     private final NearIndex observers = new NearIndex();
+    private final NearIndex posts = new NearIndex();
     private final ChunkIndex torches = new ChunkIndex();
+    /** The shapes of ordinary fences with posts around them, by {@link #key}. */
+    private final Map<Long, Railed> fences = new ConcurrentHashMap<>();
     private final MiniNet net = new MiniNet(this);
     /** Where this mod itself is changing a host block, so the change isn't taken for someone else's. */
     long changing = NOWHERE;
@@ -52,6 +57,20 @@ public final class CellStore {
         return get(pos.asLong());
     }
 
+    /** The shapes kept for an ordinary fence, once {@code renewed} has seen to it that they are still right. */
+    Railed besidePosts(BlockPos pos, UnaryOperator<Railed> renewed) {
+        long key = key(pos.asLong());
+        Railed known = fences.get(key);
+        Railed current = renewed.apply(known);
+        if (current != known) {
+            if (fences.size() >= MOST_FENCES) {
+                fences.clear();
+            }
+            fences.put(key, current);
+        }
+        return current;
+    }
+
     /** Stores a cell, or forgets the position when the cell is null or plain. */
     public void put(long pos, Cell cell) {
         if (cell == null || cell.isPlain()) {
@@ -64,6 +83,7 @@ public final class CellStore {
             signals.set(pos, false);
             lines.set(pos, false);
             observers.set(pos, false);
+            posts.set(pos, false);
             torches.set(pos, false);
             return;
         }
@@ -79,6 +99,7 @@ public final class CellStore {
         signals.set(pos, cell.parts().stream().anyMatch(part -> part.state().isSignalSource() && !Mini.is(part)));
         lines.set(pos, cell.parts().stream().anyMatch(Mini::isWire));
         observers.set(pos, cell.parts().stream().anyMatch(Mini::isObserver));
+        posts.set(pos, cell.hasHostInQuarter() || cell.parts().stream().anyMatch(Posts::isPost));
         note(aging, pos, cell.parts().stream().anyMatch(CopperParts::ages));
         torches.set(pos, cell.parts().stream().anyMatch(part -> Sharing.isTorch(part.state())));
         int bit = bit(key(pos));
@@ -137,6 +158,11 @@ public final class CellStore {
     /** True when a small observer may see a change at this place, or give its pulse to it. */
     boolean mayHaveObserversNear(BlockPos pos) {
         return observers.mayHaveNear(pos, 1);
+    }
+
+    /** True when a fence, pane or wall in a quarter may be joined to an ordinary one at this place. */
+    public boolean mayHavePostsNear(BlockPos pos) {
+        return posts.mayHaveNear(pos, 1);
     }
 
     /** What the small redstone here is joined to. */
