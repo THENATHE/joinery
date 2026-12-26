@@ -181,8 +181,16 @@ final class RailChecks {
         qa.check("it has no collision on the server but can be aimed at", !inTheWay && aimedAt, inTheWay + " " + aimedAt);
         qa.game.getServer().runOnServer(server -> QaSpaces.build(server.overworld(), space, List.of(
                 QaSpaces.small(Blocks.REPEATER.defaultBlockState(), west), QaSpaces.small(Blocks.OBSERVER.defaultBlockState(), east))));
-        double observer = walkSouth(space.getX() + 0.75, space.getZ() - 1.5, false) - space.getZ();
-        qa.check("a small observer beside a small repeater still blocks the way", observer > -1 && observer < 0, observer);
+        // Half a block high, it is stepped onto from the side as a slab is. Beside it the player drops through the repeater.
+        double onObserver = heightAfterFalling(space.getX() + 0.9, space.getZ() + 0.2);
+        double onRepeater = heightAfterFalling(space.getX() + 0.15, space.getZ() + 0.2);
+        qa.check("a small observer is stood on and the small repeater beside it isn't", onObserver == -59.5 && onRepeater == -60, onObserver + " " + onRepeater);
+    }
+
+    private double heightAfterFalling(double x, double z) {
+        qa.command("tp @a %s -58.9 %s 0 0".formatted(x, z));
+        qa.context.waitTicks(15);
+        return qa.context.computeOnClient(client -> client.player.getY());
     }
 
     /** Any wood joins any wood, and nether brick joins neither wood nor stands in its way. */
