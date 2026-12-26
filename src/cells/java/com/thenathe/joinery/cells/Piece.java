@@ -97,9 +97,16 @@ public record Piece(BlockState state, int dx, int dy, int dz, int data, @Nullabl
         return inWallQuarter ? Shapes.join(shape, dy < 0 ? LOWER_HALF : UPPER_HALF, BooleanOp.AND) : shape;
     }
 
+    /**
+     * What blocks the way. Of small redstone only the observer does; the rest is as flat as dust and is walked through.
+     * The port has a shape outside any level, for the game to look for tall pieces in its space, but is none itself.
+     */
     public VoxelShape collision() {
+        if (Mini.isPort(state)) {
+            return Shapes.empty();
+        }
         if (Mini.is(this)) {
-            return Mini.isWire(this) ? Shapes.empty() : Mini.shape(this);
+            return Mini.isObserver(this) ? Mini.shape(this) : Shapes.empty();
         }
         return place(state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()));
     }
