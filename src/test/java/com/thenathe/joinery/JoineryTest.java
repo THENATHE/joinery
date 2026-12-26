@@ -13,7 +13,9 @@ import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.CellStore;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
+import com.thenathe.joinery.cells.Fencing;
 import com.thenathe.joinery.cells.Posts;
+import com.thenathe.joinery.cells.Rail;
 import com.thenathe.joinery.cells.Sharing;
 import com.thenathe.joinery.config.ServerSettings;
 import com.thenathe.joinery.mounts.Mount;
@@ -274,8 +276,8 @@ class JoineryTest {
         };
         assertEquals(List.of(west, east), Posts.in(cell, fence));
 
-        var outline = Posts.rails(view, pos, cell, fence, false);
-        var collision = Posts.rails(view, pos, cell, fence, true);
+        var outline = Fencing.of(view, pos).shape(false);
+        var collision = Fencing.of(view, pos).shape(true);
         // Between the two posts of the space, and from the east post on to the edge of the space.
         assertTrue(contains(outline, 0.5, 0.8, 0.25));
         assertTrue(contains(outline, 0.95, 0.8, 0.25));
@@ -318,27 +320,26 @@ class JoineryTest {
         assertEquals(List.of(first, second), posts);
 
         // Any wall joins any wall, also in the next space. The one in the middle of the row is all rail.
-        assertTrue(Posts.hasPartner(open, pos, first, Direction.EAST, posts));
-        assertTrue(Posts.hasPartner(open, pos, second, Direction.EAST, posts));
-        assertFalse(Posts.hidesPost(open, pos, first, posts));
-        assertTrue(Posts.hidesPost(open, pos, second, posts));
-        assertFalse(Posts.hidesPost(open, pos.east(), first, Posts.in(next, wall)));
+        Fencing row = Fencing.of(open, pos);
+        assertEquals(List.of(Direction.EAST), row.rails().stream().filter(rail -> rail.from().equals(first)).map(Rail::side).toList());
+        assertEquals(Set.of(second), row.hidden());
+        assertEquals(Set.of(), Fencing.of(open, pos.east()).hidden());
 
-        var outline = Posts.rails(open, pos, cell, wall, false);
+        var outline = row.shape(false);
         assertTrue(contains(outline, 0.75, 0.8, 0.25));
         assertTrue(contains(outline, 0.95, 0.8, 0.25));
         assertFalse(contains(outline, 0.75, 0.8, 0.03));
         assertEquals(14.0 / 16, outline.bounds().maxY, 1.0E-6);
-        assertEquals(1.5, Posts.rails(open, pos, cell, wall, true).bounds().maxY, 1.0E-6);
+        assertEquals(1.5, row.shape(true).bounds().maxY, 1.0E-6);
 
         // Under a block the rails reach up to it.
         MiniLinks.View covered = new Row(pos, wall, List.of(cell, next), true);
-        assertEquals(1.0, Posts.rails(covered, pos, cell, wall, false).bounds().maxY, 1.0E-6);
-        assertTrue(Posts.hidesPost(covered, pos, second, posts));
+        assertEquals(1.0, Fencing.of(covered, pos).shape(false).bounds().maxY, 1.0E-6);
+        assertEquals(Set.of(second), Fencing.of(covered, pos).hidden());
 
         // A corner keeps its post, and a fence doesn't join a wall.
         Cell corner = new Cell(-4, 0, -4, List.of(second, new Piece(wall, -4, 0, 4)));
-        assertFalse(Posts.hidesPost(new Row(pos, wall, List.of(corner), false), pos, first, Posts.in(corner, wall)));
+        assertEquals(Set.of(), Fencing.of(new Row(pos, wall, List.of(corner), false), pos).hidden());
         assertFalse(Posts.joins(wall, Blocks.OAK_FENCE.defaultBlockState()));
     }
 

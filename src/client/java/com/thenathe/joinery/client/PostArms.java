@@ -1,10 +1,8 @@
 package com.thenathe.joinery.client;
 
-import com.thenathe.joinery.cells.Cell;
-import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
 import com.thenathe.joinery.cells.PieceDrawing;
-import com.thenathe.joinery.cells.Posts;
+import com.thenathe.joinery.cells.Rail;
 import java.util.List;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
@@ -14,107 +12,102 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 /**
- * Draws the rails between fence posts and walls that stand in the quarters of shared spaces. The rails are the
- * fence's own side model, moved to the post and cut to length, so every fence, pane and wall, modded ones too, joins
- * in its own look.
+ * Draws the rails between fence posts, panes and walls that stand in the quarters of shared spaces, and from those to
+ * ordinary ones beside them. A rail is the block's own side model, cut to length, moved to the post and turned to where
+ * the rail leads, so every fence, pane and wall, modded ones too, joins in its own look.
  *
- * Two posts half a block apart get one rail, drawn by the one to the north or west. A post next to an ordinary
- * fence in the neighbouring space is joined by carrying that fence's arm a little into this space and turning it
- * to the post.
+ * <p>As in the game each post draws half of a rail, from its own middle to half way to the other post. There the two
+ * halves meet, and at the post the end is hidden inside it.
  */
 final class PostArms {
     private static final float EPSILON = 1.0E-4f;
-    private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+    /** How long the arm of a model is, from the middle of its post to the edge of the block. */
+    private static final float ARM = 0.5f;
+    /** A rail at an angle runs on inside the post. This much lower, its top doesn't flicker where the post is as high. */
+    private static final float SUNK = 0.001f;
 
     private PostArms() {}
 
-    static void emit(Cell cell, BlockState host, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
-        List<Piece> posts = Posts.in(cell, host);
-        if (posts.isEmpty()) {
-            return;
-        }
-        MiniLinks.View view = ClientCells.view(level);
-        for (Piece post : posts) {
-            for (Direction side : new Direction[] {Direction.EAST, Direction.SOUTH}) {
-                if (Posts.hasPartner(view, pos, post, side, posts)) {
-                    // From the middle of this post to the middle of the next, half a block on.
-                    boolean tall = Posts.isRailTall(view, pos, post, side);
-                    rail(Posts.armed(post.state(), side, tall), side, 0.5f, 1, post.dx() / 16f, post.dy() / 16f, post.dz() / 16f,
-                            emitter, level, pos, random);
-                }
-            }
-        }
-        for (Direction side : HORIZONTAL) {
-            BlockPos beside = pos.relative(side);
-            BlockState fence = level.getBlockState(beside);
-            if (!Posts.isFenceReaching(fence, ClientCells.get(beside), side.getOpposite())) {
-                continue;
-            }
-            List<Piece> near = posts.stream()
-                    .filter(post -> post.dy() == 0 && Posts.towards(post, side) > 0 && Posts.joins(post.state(), fence)).toList();
-            if (near.isEmpty()) {
-                continue;
-            }
-            // The neighbour's arm, carried on from the edge of this space to the row the posts stand in.
-            boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-            boolean tall = Posts.isArmTall(fence, side.getOpposite());
-            rail(Posts.armed(near.getFirst().state(), side, tall), side, positive ? 0.75f : 0, positive ? 1 : 0.25f, 0, 0, 0,
-                    emitter, level, pos, random);
-            Direction across = side.getClockWise();
-            for (Piece post : near) {
-                Direction inwards = Posts.towards(post, across) > 0 ? across.getOpposite() : across;
-                // Two posts in the row are already joined by their own rail, which crosses the arm.
-                boolean joinedAcross = near.stream().anyMatch(other -> other != post && Posts.joins(post.state(), other.state()));
-                if (!joinedAcross) {
-                    boolean inwardsPositive = inwards.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-                    rail(Posts.armed(post.state(), inwards, tall), inwards, inwardsPositive ? 0.5f : 0.25f,
-                            inwardsPositive ? 0.75f : 0.5f,
-                            post.dx() / 16f, 0, post.dz() / 16f, emitter, level, pos, random);
-                }
-            }
+    static void emit(List<Rail> rails, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+        for (Rail rail : rails) {
+            BlockState look = rail.look();
+            emitter.pushTransform(quad -> shape(quad, rail, look));
+            random.setSeed(look.getSeed(pos));
+            var model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(look);
+            PieceDrawing.run(() -> model.emitQuads(emitter, level, pos, look, random, direction -> false));
+            emitter.popTransform();
         }
     }
 
-    /**
-     * Emits the fence's arm to one side, kept between {@code from} and {@code to} along that side's axis (in blocks,
-     * before it is moved) and then moved by the given distance.
-     */
-    private static void rail(BlockState armed, Direction side, float from, float to, float dx, float dy, float dz, QuadEmitter emitter,
-            BlockAndTintGetter level, BlockPos pos, RandomSource random) {
-        BlockState bare = armed.getBlock().defaultBlockState();
+    /** Turns a face of a post with one arm into its part of the rail. False for what belongs to the post. */
+    private static boolean shape(MutableQuadView quad, Rail rail, BlockState look) {
+        Direction side = rail.side();
         int axis = side.getAxis().ordinal();
-        AABB postBox = bare.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()).bounds();
+        AABB post = look.getBlock().defaultBlockState().getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()).bounds();
         boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-        float postEdge = (float) (positive ? postBox.max(side.getAxis()) : postBox.min(side.getAxis()));
+        float postEdge = (float) (positive ? post.max(side.getAxis()) : post.min(side.getAxis()));
+        float half = (float) rail.length() / 32;
+        if (rail.isDiagonal()) {
+            // The arms of panes end at the edge of the post. Turned, they would leave a gap there.
+            stretch(quad, axis, postEdge, half);
+        }
+        // A short rail has the outer end of the arm, so that the joint half way looks like that between two blocks.
+        float slide = Math.max(0, ARM - half);
+        float near = slide + (rail.start() > 0 ? rail.start() / 16f : beginsInMiddle(rail) ? 0 : Math.abs(postEdge - 0.5f));
+        float from = positive ? 0.5f + near : 0.5f - slide - half;
+        float to = positive ? 0.5f + slide + half : 0.5f - near;
+        float least = Float.MAX_VALUE;
+        float most = -Float.MAX_VALUE;
+        for (int vertex = 0; vertex < 4; vertex++) {
+            least = Math.min(least, quad.posByIndex(vertex, axis));
+            most = Math.max(most, quad.posByIndex(vertex, axis));
+        }
+        boolean arm = positive ? most > postEdge + EPSILON : least < postEdge - EPSILON;
+        if (!arm || most <= from + EPSILON || least >= to - EPSILON) {
+            return false;
+        }
+        cut(quad, axis, from, to);
+        quad.translate(-slide * side.getStepX(), 0, -slide * side.getStepZ());
+        if (rail.isDiagonal()) {
+            turn(quad, rail, side);
+        }
+        Piece piece = rail.from();
+        quad.translate(piece.dx() / 16f, piece.dy() / 16f, piece.dz() / 16f);
+        quad.cullFace(null);
+        return true;
+    }
 
-        emitter.pushTransform(quad -> {
-            float least = Float.MAX_VALUE;
-            float most = -Float.MAX_VALUE;
-            for (int vertex = 0; vertex < 4; vertex++) {
-                least = Math.min(least, quad.posByIndex(vertex, axis));
-                most = Math.max(most, quad.posByIndex(vertex, axis));
-            }
-            // The post itself is part of the model; only what sticks out of it is the arm.
-            boolean arm = positive ? most > postEdge + EPSILON : least < postEdge - EPSILON;
-            if (!arm || most <= from + EPSILON || least >= to - EPSILON) {
-                return false;
-            }
-            cut(quad, axis, from, to);
-            for (int vertex = 0; vertex < 4; vertex++) {
-                quad.pos(vertex, quad.x(vertex) + dx, quad.y(vertex) + dy, quad.z(vertex) + dz);
-            }
-            quad.cullFace(null);
-            return true;
-        });
-        random.setSeed(armed.getSeed(pos));
-        var model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(armed);
-        PieceDrawing.run(() -> model.emitQuads(emitter, level, pos, armed, random, direction -> false));
-        emitter.popTransform();
+    /** Whether a rail runs into its post. Straight ones only touch it, unless it is a wall whose post may be hidden. */
+    private static boolean beginsInMiddle(Rail rail) {
+        return rail.isDiagonal() || rail.look().getBlock() instanceof WallBlock;
+    }
+
+    /** Draws the near end of an arm into the middle of its post, and the far end out where the rail is longer than an arm. */
+    private static void stretch(MutableQuadView quad, int axis, float postEdge, float half) {
+        float longer = Math.max(1, half / ARM);
+        for (int vertex = 0; vertex < 4; vertex++) {
+            float here = quad.posByIndex(vertex, axis);
+            float moved = Math.abs(here - postEdge) < EPSILON ? 0.5f : 0.5f + (here - 0.5f) * longer;
+            quad.pos(vertex, axis == 0 ? moved : quad.x(vertex), quad.y(vertex), axis == 0 ? quad.z(vertex) : moved);
+        }
+    }
+
+    /** Turns a face about the middle of the block, from the side its arm was made for to where the rail leads. */
+    private static void turn(MutableQuadView quad, Rail rail, Direction side) {
+        float length = (float) rail.length();
+        float cos = (side.getStepX() * rail.dx() + side.getStepZ() * rail.dz()) / length;
+        float sin = (side.getStepX() * rail.dz() - side.getStepZ() * rail.dx()) / length;
+        for (int vertex = 0; vertex < 4; vertex++) {
+            float x = quad.x(vertex) - 0.5f;
+            float z = quad.z(vertex) - 0.5f;
+            quad.pos(vertex, 0.5f + x * cos - z * sin, quad.y(vertex) - SUNK, 0.5f + x * sin + z * cos);
+        }
     }
 
     /** Shortens a quad to lie between two planes, and its texture with it. */

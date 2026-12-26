@@ -74,8 +74,9 @@ public final class Cell {
     /**
      * The shape of a space on its own. {@code support} is what the game asks when it wants to know whether something
      * may stand on or hang from the space; {@code sturdy} remembers its answers, as the game does for single blocks.
+     * {@code fenced} is set when there are fences, panes or walls in it.
      */
-    private record Geometry(BlockState host, VoxelShape outline, VoxelShape collision, VoxelShape support, byte[] sturdy, List<Piece> posts) {}
+    private record Geometry(BlockState host, VoxelShape outline, VoxelShape collision, VoxelShape support, byte[] sturdy, boolean fenced) {}
 
     /** The shapes of some pieces put together. */
     private record Joined(VoxelShape outline, VoxelShape collision, VoxelShape support) {
@@ -91,9 +92,6 @@ public final class Cell {
             return new Joined(outline, collision, support);
         }
     }
-
-    /** The shape of a space with the rails of its posts, which also depend on what is beside the space. */
-    private record Railed(BlockState host, List<Object> around, VoxelShape outline, VoxelShape collision) {}
 
     /** The flat pieces that others stand in, which only drawing asks about. */
     private record Crossed(BlockState host, List<Piece> pieces) {}
@@ -156,7 +154,8 @@ public final class Cell {
                 SHAPES.clear();
             }
             Joined joined = SHAPES.computeIfAbsent(pieces(host), Joined::of);
-            known = new Geometry(host, joined.outline, joined.collision, joined.support, new byte[SIDES * SupportType.values().length], Posts.in(this, host));
+            boolean fenced = pieces(host).stream().anyMatch(piece -> Posts.isPost(piece) || Posts.isInMiddle(piece));
+            known = new Geometry(host, joined.outline, joined.collision, joined.support, new byte[SIDES * SupportType.values().length], fenced);
             geometry = known;
         }
         return known;
@@ -180,27 +179,19 @@ public final class Cell {
     /** The outline as it is in the world: the pieces, and the rails between fence posts. */
     public VoxelShape outline(BlockState host, BlockGetter level, BlockPos pos) {
         Geometry pieces = geometry(host);
-        return pieces.posts.isEmpty() ? pieces.outline : railed(pieces, level, pos).outline;
+        return pieces.fenced ? railed(pieces, level, pos).outline() : pieces.outline;
     }
 
     public VoxelShape collision(BlockState host, BlockGetter level, BlockPos pos) {
         Geometry pieces = geometry(host);
-        return pieces.posts.isEmpty() ? pieces.collision : railed(pieces, level, pos).collision;
+        return pieces.fenced ? railed(pieces, level, pos).collision() : pieces.collision;
     }
 
     private Railed railed(Geometry pieces, BlockGetter level, BlockPos pos) {
-        MiniLinks.View view = MiniLinks.View.of(level);
+        MiniLinks.View view = MiniLinks.View.near(level);
         Railed known = railed;
-        if (known == null || known.host != pieces.host || !Posts.isAround(known.around, view, pos)) {
-            VoxelShape outline = Posts.rails(view, pos, this, pieces.host, false);
-            VoxelShape collision = Posts.rails(view, pos, this, pieces.host, true);
-            for (Piece piece : pieces(pieces.host)) {
-                if (!Posts.isPost(piece) || !Posts.hidesPost(view, pos, piece, pieces.posts)) {
-                    outline = Shapes.or(outline, piece.outline());
-                    collision = Shapes.or(collision, piece.collision());
-                }
-            }
-            known = new Railed(pieces.host, Posts.around(view, pos, pieces.posts), outline, collision);
+        if (known == null || !known.isCurrent(view, pos, pieces.host)) {
+            known = Railed.of(view, pos, pieces.host, pieces(pieces.host));
             railed = known;
         }
         return known;

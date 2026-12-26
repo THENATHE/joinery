@@ -2,6 +2,7 @@ package com.thenathe.joinery.client;
 
 import com.thenathe.joinery.cells.Cell;
 import com.thenathe.joinery.cells.Faces;
+import com.thenathe.joinery.cells.Fencing;
 import com.thenathe.joinery.cells.Mini;
 import com.thenathe.joinery.cells.MiniLinks;
 import com.thenathe.joinery.cells.Piece;
@@ -52,6 +53,11 @@ final class SharedCellModel extends WrapperBlockStateModel {
             Predicate<Direction> cullTest) {
         Cell cell = cellAt(level, pos, state);
         if (cell == null) {
+            Fencing beside = besidePosts(level, pos, state);
+            if (!beside.rails().isEmpty()) {
+                emitFence(beside, emitter, level, pos, random, cullTest);
+                return;
+            }
             Piece dust = new Piece(state, 0, 0, 0);
             Map<Direction, Integer> climbs = runsOverSteps(level, pos, state) ? DustSteps.climbs(dust, level, pos) : Map.of();
             if (climbs.isEmpty()) {
@@ -63,12 +69,16 @@ final class SharedCellModel extends WrapperBlockStateModel {
         }
         boolean resting = RedstoneRule.rests(Minecraft.getInstance().level);
         Piece host = resting ? Mini.atRest(cell.host(state)) : cell.host(state);
+        var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         MiniLinks.View view = ClientCells.view(level);
-        List<Piece> posts = Posts.in(cell, state);
+        Fencing fencing = Fencing.of(view, pos);
         // The renderer shifts flowers and grass at random; pieces take that back to stand exactly in their slots.
         Vec3 shift = state.getOffset(pos);
-        if (Posts.isPost(host) && Posts.hidesPost(view, pos, host, posts)) {
+        Piece shown = fencing.shown(host);
+        if (shown == null) {
             // A wall that runs straight on is all rail.
+        } else if (shown != host) {
+            emit(models.get(shown.state()), shown, shift, emitter, level, pos, random);
         } else if (Mini.is(host)) {
             emitSmall(host, shift, emitter, level, pos, random);
         } else if (state.getBlock() instanceof RedstoneWireBlock) {
@@ -80,9 +90,8 @@ final class SharedCellModel extends WrapperBlockStateModel {
         } else {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
         }
-        var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         for (Piece part : cell.parts()) {
-            if (Posts.isPost(part) && Posts.hidesPost(view, pos, part, posts)) {
+            if (fencing.shown(part) == null) {
                 continue;
             }
             random.setSeed(part.state().getSeed(pos));
@@ -96,7 +105,21 @@ final class SharedCellModel extends WrapperBlockStateModel {
                 emit(models.get(part.state()), part, shift, emitter, level, pos, random);
             }
         }
-        PostArms.emit(cell, state, emitter, level, pos, random);
+        PostArms.emit(fencing.rails(), emitter, level, pos, random);
+    }
+
+    /** How an ordinary fence, pane or wall stands with posts around it. Without rails for anything else. */
+    private static Fencing besidePosts(BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        boolean mayBeJoined = Posts.hasArms(state) && !PieceDrawing.isActive() && ClientCells.mayHavePostsNear(pos) && level.getBlockState(pos) == state;
+        return mayBeJoined ? Fencing.of(ClientCells.view(level), pos) : Fencing.NONE;
+    }
+
+    /** An ordinary fence that is joined to a post at an angle: without the arms that would miss it, and with the rail that doesn't. */
+    private static void emitFence(Fencing fencing, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random,
+            Predicate<Direction> cullTest) {
+        BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(fencing.middle());
+        PieceDrawing.run(() -> model.emitQuads(emitter, level, pos, fencing.middle(), random, cullTest));
+        PostArms.emit(fencing.rails(), emitter, level, pos, random);
     }
 
     /** The game's own dust in a shared space, with the strips up and down the steps around it. */
@@ -201,7 +224,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
 
     @Override
     public Object createGeometryKey(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random) {
-        boolean fixed = cellAt(level, pos, state) == null && !runsOverSteps(level, pos, state);
+        boolean fixed = cellAt(level, pos, state) == null && !runsOverSteps(level, pos, state) && besidePosts(level, pos, state).rails().isEmpty();
         return fixed ? super.createGeometryKey(level, pos, state, random) : null;
     }
 }

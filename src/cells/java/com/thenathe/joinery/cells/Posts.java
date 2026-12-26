@@ -2,10 +2,7 @@ package com.thenathe.joinery.cells;
 
 import com.thenathe.joinery.cells.mixin.WallBlockInvoker;
 import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
@@ -28,26 +25,79 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * Fences, panes and walls standing in the quarters of a shared space. Each is a bare post in the world's data; which
  * posts join up is worked out from where they stand, here for the server and for drawing alike.
  *
+ * <p>Two posts of kinds that join, at the same height, are joined when they are no further apart than {@link #REACH} and
+ * no third post that could join both is nearer to each of them than they are to each other. That goes for a post in a
+ * quarter and an ordinary fence in the middle of its space as well as for two in quarters. It is the same seen from
+ * either end and doesn't depend on any order. What is near enough always hangs together, by the shortest rails there
+ * are: a square gets its four sides and nothing across, and no two rails cross. A rail runs straight where the posts
+ * are in line and diagonally where they are not.
+ *
+ * <p>Two exceptions keep to what the game does. An ordinary fence beside a row of two posts holds its arm out
+ * straight, to the middle of the rail between them. And a rail never runs through a space that neither of its posts
+ * stands in, as nothing there could block the way.
+ *
  * <p>The posts of walls are as wide as a quarter, so they touch and a rail between them wouldn't show. As in the game,
  * a wall therefore only keeps its post at ends and corners: where it runs straight on, the lower and thinner rail is
  * all there is.
  */
 public final class Posts {
+    /**
+     * How far apart two joined posts may stand, in sixteenths. The game's fences reach one block; the two more are for
+     * posts a block apart in neighbouring rows, and for a post and a fence that meet over the corner of a block.
+     */
+    private static final int REACH = 18;
     /** The middle of a wall seen from above, which a block over it has to cover for the wall to reach up to it. */
     private static final VoxelShape WALL_MIDDLE = Block.column(2, 0, 16);
 
     private Posts() {}
 
+    /** A fence, pane or wall where it stands: in a quarter of a space, or as an ordinary block in the middle of one. */
+    record Post(BlockPos pos, Piece piece) {
+        int x() {
+            return 16 * pos.getX() + piece.dx();
+        }
+
+        int z() {
+            return 16 * pos.getZ() + piece.dz();
+        }
+
+        boolean isInMiddle() {
+            return Posts.isInMiddle(piece);
+        }
+
+        /** The square of how far apart two posts are. */
+        int distance(Post other) {
+            int alongX = other.x() - x();
+            int alongZ = other.z() - z();
+            return alongX * alongX + alongZ * alongZ;
+        }
+
+        /** The side of this post's space the other's space lies on, or null when that is over a corner or the same. */
+        Direction sideOf(Post other) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (pos.getX() + side.getStepX() == other.pos.getX() && pos.getZ() + side.getStepZ() == other.pos.getZ()) {
+                    return side;
+                }
+            }
+            return null;
+        }
+    }
+
     public static boolean isPost(Piece piece) {
         return hasArms(piece.state()) && piece.dx() != 0 && piece.dz() != 0;
     }
 
-    private static boolean hasArms(BlockState state) {
+    /** True for fences, panes, bars and walls. */
+    public static boolean hasArms(BlockState state) {
         return state.getBlock() instanceof CrossCollisionBlock || isWall(state);
     }
 
-    private static boolean isWall(BlockState state) {
+    static boolean isWall(BlockState state) {
         return state.getBlock() instanceof WallBlock;
+    }
+
+    static boolean isInMiddle(Piece piece) {
+        return hasArms(piece.state()) && !piece.isMoved();
     }
 
     public static List<Piece> in(Cell cell, BlockState host) {
@@ -74,11 +124,6 @@ public final class Posts {
         return in(cell, host).stream().anyMatch(post -> post.dy() == 0 && towards(post, side) > 0 && joins(post.state(), fence));
     }
 
-    /** An ordinary fence or wall in the middle of its space that holds out an arm to the given side. */
-    public static boolean isFenceReaching(BlockState state, Cell cell, Direction side) {
-        return hasArms(state) && (cell == null || !cell.host(state).isMoved()) && hasArm(state, side);
-    }
-
     private static boolean hasArm(BlockState state, Direction side) {
         return isWall(state) ? state.getValue(WallBlock.PROPERTY_BY_DIRECTION.get(side)) != WallSide.NONE
                 : state.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side));
@@ -97,6 +142,16 @@ public final class Posts {
                     .setValue(WallBlock.PROPERTY_BY_DIRECTION.get(side), tall ? WallSide.TALL : WallSide.LOW);
         }
         return bare.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side), true);
+    }
+
+    static BlockState withoutArm(BlockState fence, Direction side) {
+        return isWall(fence) ? fence.setValue(WallBlock.PROPERTY_BY_DIRECTION.get(side), WallSide.NONE)
+                : fence.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side), false);
+    }
+
+    /** A wall with its post, whether or not it runs straight on. Everything else always has one. */
+    static BlockState withPost(BlockState fence) {
+        return isWall(fence) ? fence.setValue(WallBlock.UP, true) : fence;
     }
 
     /**
@@ -137,187 +192,85 @@ public final class Posts {
                 side == Direction.WEST ? reaches : hasArm(fence, Direction.WEST));
     }
 
-    /** True when another post that joins this one stands half a block on to the given side, here or in the next space. */
-    public static boolean hasPartner(MiniLinks.View view, BlockPos pos, Piece post, Direction side, List<Piece> posts) {
-        List<Piece> candidates = posts;
-        if (towards(post, side) > 0) {
-            BlockPos beside = pos.relative(side);
-            Cell cell = view.cell(beside);
-            if (cell == null) {
-                return false;
-            }
-            candidates = in(cell, view.block(beside));
+    /** The posts of one space: those in its quarters, or the ordinary fence in its middle. */
+    static List<Post> standingIn(MiniLinks.View view, BlockPos pos) {
+        BlockState block = view.block(pos);
+        Cell cell = view.cell(pos);
+        List<Post> posts = new ArrayList<>();
+        if (cell != null) {
+            in(cell, block).forEach(piece -> posts.add(new Post(pos, piece)));
         }
-        Direction across = side.getClockWise();
-        for (Piece other : candidates) {
-            if (other != post && other.dy() == post.dy() && towards(other, across) == towards(post, across)
-                    && towards(other, side) == -towards(post, side) && joins(post.state(), other.state())) {
-                return true;
-            }
+        // Only the block in the world has arms the game keeps for it.
+        if (hasArms(block) && (cell == null || !cell.host(block).isMoved())) {
+            posts.add(new Post(pos, new Piece(block, 0, 0, 0)));
         }
-        return false;
+        return posts;
     }
 
-    /**
-     * True for a wall in a quarter that runs straight on to both sides, so only its rails show. As in the game it has
-     * its post after all where a block lies on it that the rails don't both reach up to.
-     */
-    public static boolean hidesPost(MiniLinks.View view, BlockPos pos, Piece post, List<Piece> posts) {
-        if (!isWall(post.state())) {
+    /** The posts of a space and the eight around it, which is as far as a rail from that space can reach. */
+    static List<Post> near(MiniLinks.View view, BlockPos pos) {
+        List<Post> near = new ArrayList<>();
+        for (int z = -1; z <= 1; z++) {
+            for (int x = -1; x <= 1; x++) {
+                near.addAll(standingIn(view, pos.offset(x, 0, z)));
+            }
+        }
+        return near;
+    }
+
+    /** The rule this class describes. {@code near} has to hold every post in reach of the first. */
+    static boolean areJoined(Post one, Post other, List<Post> near) {
+        return canJoin(one, other) && near.stream().noneMatch(third -> canJoin(one, third) && canJoin(third, other)
+                && Math.max(one.distance(third), third.distance(other)) < one.distance(other));
+    }
+
+    /** Whether two posts would join if there were no others. */
+    private static boolean canJoin(Post one, Post other) {
+        int distance = one.distance(other);
+        if (distance == 0 || distance > REACH * REACH || one.piece.dy() != other.piece.dy() || !joins(one.piece.state(), other.piece.state())) {
             return false;
         }
-        Set<Direction> joined = EnumSet.noneOf(Direction.class);
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            if (hasPartner(view, pos, post, side, posts)) {
-                joined.add(side);
-            }
+        Direction side = one.sideOf(other);
+        if (side != null) {
+            // An ordinary fence that was made to hold out no arm on that side has none.
+            return (!one.isInMiddle() || hasArm(one.piece.state(), side)) && (!other.isInMiddle() || hasArm(other.piece.state(), side.getOpposite()));
         }
-        boolean straight = joined.size() == 2 && joined.stream().allMatch(side -> joined.contains(side.getOpposite()));
-        return straight && (!isCovered(view, Spot.of(pos, post))
-                || joined.stream().allMatch(side -> isRailTall(view, pos, post, side)));
+        // Over the corner of four spaces a rail only keeps out of the other two if it runs through that very corner.
+        return one.pos.equals(other.pos) || Math.abs(one.x() - other.x()) == Math.abs(one.z() - other.z());
     }
 
-    /** Whether the rail from a wall's post to the next one is raised to meet what lies on both of them. */
-    public static boolean isRailTall(MiniLinks.View view, BlockPos pos, Piece post, Direction side) {
-        Spot spot = Spot.of(pos, post);
-        return isWall(post.state()) && isCovered(view, spot) && isCovered(view, spot.step(side));
+    /** Whether a post is one of two in a row across the arm of an ordinary fence in the next space. */
+    static boolean isInRow(Post post, Post fence, List<Post> near) {
+        Direction side = post.sideOf(fence);
+        if (side == null || post.isInMiddle() || !fence.isInMiddle()) {
+            return false;
+        }
+        boolean alongX = side.getAxis() == Direction.Axis.X;
+        return near.stream().anyMatch(other -> other.pos.equals(post.pos) && canJoin(post, other)
+                && other.piece.dx() == (alongX ? post.piece.dx() : -post.piece.dx())
+                && other.piece.dz() == (alongX ? -post.piece.dz() : post.piece.dz()));
     }
 
-    private static boolean isCovered(MiniLinks.View view, Spot spot) {
-        BlockPos above = spot.pos().above();
+    /** Whether the block above lies on the middle of a wall's post. */
+    static boolean isCovered(MiniLinks.View view, Post post) {
+        BlockPos above = post.pos.above();
         BlockState state = view.block(above);
-        if (state.isAir() || spot.dy() != 0) {
+        if (state.isAir() || post.piece.dy() != 0) {
             return false;
         }
         Cell cell = view.cell(above);
         VoxelShape resting = (cell == null ? new Piece(state, 0, 0, 0).collision() : cell.collision(state)).getFaceShape(Direction.DOWN);
-        return !Shapes.joinIsNotEmpty(WALL_MIDDLE.move(spot.dx() / 16.0, 0, spot.dz() / 16.0), resting, BooleanOp.ONLY_FIRST);
-    }
-
-    /** The cells and blocks that the rails of a space depend on besides the space itself. */
-    static List<Object> around(MiniLinks.View view, BlockPos pos, List<Piece> posts) {
-        List<Object> around = new ArrayList<>(18);
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            addTo(around, view, pos.relative(side));
-        }
-        if (posts.stream().anyMatch(post -> isWall(post.state()))) {
-            BlockPos above = pos.above();
-            addTo(around, view, above);
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                addTo(around, view, above.relative(side));
-            }
-        }
-        return around;
-    }
-
-    /** Whether that is still the same as it was. Asked for every shape query on a space with posts. */
-    static boolean isAround(List<Object> around, MiniLinks.View view, BlockPos pos) {
-        Iterator<Object> known = around.iterator();
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            if (!isNext(known, view, pos.relative(side))) {
-                return false;
-            }
-        }
-        if (known.hasNext()) {
-            BlockPos above = pos.above();
-            if (!isNext(known, view, above)) {
-                return false;
-            }
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                if (!isNext(known, view, above.relative(side))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private static boolean isNext(Iterator<Object> known, MiniLinks.View view, BlockPos pos) {
-        return known.next() == view.cell(pos) && known.next() == view.block(pos);
-    }
-
-    private static void addTo(List<Object> around, MiniLinks.View view, BlockPos pos) {
-        around.add(view.cell(pos));
-        around.add(view.block(pos));
+        return !Shapes.joinIsNotEmpty(WALL_MIDDLE.move(post.piece.dx() / 16.0, 0, post.piece.dz() / 16.0), resting, BooleanOp.ONLY_FIRST);
     }
 
     /** The shape a piece shows in its space: its own, or its rails where it is a wall without its post. */
     public static VoxelShape outline(BlockGetter level, BlockPos pos, Piece piece) {
-        Cell cell = CellLevel.find(level, pos);
-        if (cell == null || !isPost(piece)) {
-            return piece.outline();
-        }
-        MiniLinks.View view = MiniLinks.View.of(level);
-        List<Piece> posts = in(cell, level.getBlockState(pos));
-        return hidesPost(view, pos, piece, posts) ? railsOf(view, pos, piece, posts, false) : piece.outline();
+        boolean stands = isPost(piece) || isInMiddle(piece);
+        return stands ? Fencing.of(MiniLinks.View.of(level), pos).outline(piece) : piece.outline();
     }
 
-    /** The rails from one post to those it joins, each half way: the other post has the rest. */
-    private static VoxelShape railsOf(MiniLinks.View view, BlockPos pos, Piece post, List<Piece> posts, boolean collision) {
-        VoxelShape rails = Shapes.empty();
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            if (hasPartner(view, pos, post, side, posts)) {
-                boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-                rails = Shapes.or(rails, arm(post, side, positive ? 0.5 : 0.25, positive ? 0.75 : 0.5,
-                        isRailTall(view, pos, post, side), collision));
-            }
-        }
-        return rails;
-    }
-
-    /**
-     * The rails of a space as a shape, so they can be aimed at and block the way like the arms of an ordinary
-     * fence: from each post half way to the post it joins, and from the edge of the space to the posts that an
-     * ordinary fence beside it joins. Only what lies inside the space is part of it; the next space has the rest.
-     */
-    public static VoxelShape rails(MiniLinks.View view, BlockPos pos, Cell cell, BlockState host, boolean collision) {
-        List<Piece> posts = in(cell, host);
-        VoxelShape rails = Shapes.empty();
-        for (Piece post : posts) {
-            rails = Shapes.or(rails, railsOf(view, pos, post, posts, collision));
-        }
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            BlockPos beside = pos.relative(side);
-            BlockState fence = view.block(beside);
-            if (!isFenceReaching(fence, view.cell(beside), side.getOpposite())) {
-                continue;
-            }
-            List<Piece> near = posts.stream().filter(post -> post.dy() == 0 && towards(post, side) > 0 && joins(post.state(), fence)).toList();
-            if (near.isEmpty()) {
-                continue;
-            }
-            // The neighbour's arm, carried on from the edge of this space to the row the posts stand in.
-            boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-            boolean tall = isArmTall(fence, side.getOpposite());
-            Piece middle = new Piece(near.getFirst().state(), 0, 0, 0);
-            rails = Shapes.or(rails, arm(middle, side, positive ? 0.75 : 0, positive ? 1 : 0.25, tall, collision));
-            Direction across = side.getClockWise();
-            for (Piece post : near) {
-                boolean joinedAcross = near.stream().anyMatch(other -> other != post && joins(post.state(), other.state()));
-                if (!joinedAcross) {
-                    Direction inwards = towards(post, across) > 0 ? across.getOpposite() : across;
-                    boolean inwardsPositive = inwards.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-                    rails = Shapes.or(rails, arm(post, inwards, inwardsPositive ? 0.5 : 0.25, inwardsPositive ? 0.75 : 0.5, tall, collision));
-                }
-            }
-        }
-        return rails.isEmpty() ? rails : Shapes.join(rails, Shapes.box(0, 0, 0, 1, 2, 1), BooleanOp.AND);
-    }
-
-    /**
-     * The arm a fence holds out to one side, kept between {@code from} and {@code to} along that side's axis (in
-     * blocks, before it is moved) and then moved to where the post stands.
-     */
-    private static VoxelShape arm(Piece post, Direction side, double from, double to, boolean tall, boolean collision) {
-        VoxelShape arm = shape(armed(post.state(), side, tall), collision);
-        if (!isWall(post.state())) {
-            arm = Shapes.join(arm, shape(post.state().getBlock().defaultBlockState(), collision), BooleanOp.ONLY_FIRST);
-        }
-        VoxelShape kept = side.getAxis() == Direction.Axis.X ? Shapes.box(from, 0, 0, to, 2, 1) : Shapes.box(0, 0, from, 1, 2, to);
-        return Shapes.join(arm, kept, BooleanOp.AND).move(post.dx() / 16.0, post.dy() / 16.0, post.dz() / 16.0);
-    }
-
-    private static VoxelShape shape(BlockState state, boolean collision) {
+    /** The shape of a block outside any world. */
+    static VoxelShape shape(BlockState state, boolean collision) {
         return collision ? state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty())
                 : state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2+26.4
+
+- Fences, panes, bars and walls in quarters join every post of their kind within about a block: straight where they are in line, diagonally where they are not. That goes for posts in the same space, over the border to the next one and over the corner of four blocks. Posts that already hang together by shorter rails get no extra one, so a square has nothing across it.
+- An ordinary fence, pane or wall joins a post in a quarter beside it, or over the corner, with one rail from post to post. Before, there was a gap where its arm turned.
+- Diagonal rails can be aimed at and block the way like any other.
+- Posts a whole block apart in one row now join. Where a gap of that width was left open on purpose, it closes.
+- Small dust, repeaters and comparators no longer block the way, on floors, walls and ceilings. Only the small observer does.
+- Fixed: every space with small redstone had a thin, invisible post in its middle that could be bumped into.
+
 ## 0.8.1+26.4
 
 - Small redstone costs the server far less, with and without Lithium or Alternate Current. Long small lines take about half the time, and many small clocks about a third.

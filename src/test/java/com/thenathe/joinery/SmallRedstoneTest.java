@@ -338,4 +338,25 @@ class SmallRedstoneTest {
         assertFalse(plain.getAsJsonObject().has("data"));
         assertEquals(lantern, Piece.CODEC.parse(JsonOps.INSTANCE, plain).getOrThrow());
     }
+
+    @Test
+    void onlyTheSmallObserverBlocksTheWay() {
+        for (Direction surface : Direction.values()) {
+            for (var block : List.of(Blocks.REDSTONE_WIRE, Blocks.REPEATER, Blocks.COMPARATOR)) {
+                boolean wall = surface.getAxis().isHorizontal();
+                Piece small = new Piece(block.defaultBlockState(), surface.getAxis() == Direction.Axis.X ? 0 : 4, wall ? 4 : 0,
+                        surface.getAxis() == Direction.Axis.Z ? 0 : 4, 0, surface);
+                assertTrue(small.collision().isEmpty(), () -> small + " is in the way");
+                assertFalse(small.outline().isEmpty(), () -> small + " can't be aimed at");
+            }
+        }
+        Piece repeater = new Piece(Blocks.REPEATER.defaultBlockState(), -4, 0, -4);
+        Piece observer = new Piece(Blocks.OBSERVER.defaultBlockState(), 4, 0, 4);
+        assertEquals(observer.outline().bounds(), observer.collision().bounds());
+        // Together in one space the observer is all there is to bump into.
+        assertEquals(observer.collision().bounds(), new Cell(-4, 0, -4, List.of(observer)).collision(repeater.state()).bounds());
+        // Full-size dust that lies in a shared space is walked through as well.
+        assertTrue(new Piece(Blocks.REDSTONE_WIRE.defaultBlockState(), 0, 0, 0, 0, Direction.DOWN).collision().isEmpty());
+        assertTrue(new Piece(Blocks.REDSTONE_WIRE.defaultBlockState(), 0, 0, 0).collision().isEmpty());
+    }
 }
