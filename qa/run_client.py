@@ -2,7 +2,7 @@
 
 Usage: python3 -I qa/run_client.py <label> <scenario> [--with-mod] [--mod-jar PATH] [--helper]
                                    [--address HOST:PORT] [--server LABEL] [--username NAME]
-                                   [--extra-jar PATH ...] [--resource-pack ZIP] [--prop KEY=VALUE ...]
+                                   [--extra-jar PATH ...] [--resource-pack ZIP] [--select-pack NAME] [--prop KEY=VALUE ...]
 
 Scenarios are listed in src/clientqa/.../JoineryQa.java. Without --with-mod the client has only Fabric API and the QA
 driver, which uses no Joinery code: it stands in for a player without the mod. --helper adds the
@@ -43,6 +43,7 @@ parser.add_argument("--server", default="main")
 parser.add_argument("--username", default="JoineryTester")
 parser.add_argument("--extra-jar", action="append", default=[])
 parser.add_argument("--resource-pack", action="append", default=[], help="a pack ZIP to install and enable")
+parser.add_argument("--select-pack", action="append", default=[], help="a pack a mod brings along, by its name in the pack list")
 parser.add_argument("--prop", action="append", default=[])
 parser.add_argument("--game", default="26.4", help="the game version to run, from the launcher's files")
 parser.add_argument("--fabric-api", help="a Fabric API jar for that game version, in place of the one built against")
@@ -87,11 +88,11 @@ for mod in mods:
 options = ("guiScale:2\npreferredGraphicsBackend:\"vulkan\"\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\nmaxFps:60\n"
            "onboardAccessibility:false\nrenderClouds:\"false\"\nfov:0.0\nskipMultiplayerWarning:true\n"
            "joinedFirstServer:true\ntutorialStep:none\n")
-if args.resource_pack:
+if args.resource_pack or args.select_pack:
     (game / "resourcepacks").mkdir()
     for pack in args.resource_pack:
         shutil.copy2(pack, game / "resourcepacks" / Path(pack).name)
-    selected = ["vanilla", "fabric"] + [f"file/{Path(pack).name}" for pack in args.resource_pack]
+    selected = ["vanilla", "fabric"] + args.select_pack + [f"file/{Path(pack).name}" for pack in args.resource_pack]
     options += "resourcePacks:" + json.dumps(selected) + "\n"
 (game / "options.txt").write_text(options)
 for stale in ("joinery-qa-result.json", "run-summary.json"):

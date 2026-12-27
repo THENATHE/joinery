@@ -24,15 +24,16 @@ Without a key held or switched on, clicks place blocks as they always have.
 
 - **Shared spaces.** Small decorative blocks take a quarter, half or whole of a space. Each piece is mined on its own
   and gives back what was placed. A piece that loses what it stands on or hangs from drops, and the rest of the space
-  stays. Fences and panes in the quarters of a space are posts, four at most. Posts within about a block of each
-  other share a rail, straight where they are in line and diagonal where they are not, also from one space to the next
-  and over the corner of four blocks. An ordinary fence beside them joins in the same way. Posts that already hang
-  together get no extra rail, so four in a square have nothing across. The rails block the way like the arms of any
-  fence. Walls in quarters join the same way, with each other and with an ordinary wall. Like
-  any wall they are lower and thinner where they run straight on, and keep their posts at ends and corners. Plants only
-  stand on the ground they grow on. Candles and flower pots work as usual when you click them. Things stand on and
-  hang from a shared space as they would from its pieces. An explosion that takes one block of a space takes them all.
-  Blocks that hold or do something, such as chests or string, can't share yet.
+  stays. Fences and panes in the quarters of a space are posts, four at most. Posts up to a block and a half apart, as
+  far as the opposite corners of two spaces side by side, share a rail, straight where they are in line and diagonal
+  where they are not, also from one space to the next and over the corner of four blocks. An ordinary fence beside them
+  joins in the same way. Posts that already hang together get no extra rail, so four in a square have nothing across.
+  With a connected textures mod such as Continuity, panes in quarters take their textures from what they are joined to.
+  The rails block the way like the arms of any fence. Walls in quarters join the same way, with each other and with an
+  ordinary wall. Like any wall they are lower and thinner where they run straight on, and keep their posts at ends and
+  corners. Plants only stand on the ground they grow on. Candles and flower pots work as usual when you click them.
+  Things stand on and hang from a shared space as they would from its pieces. An explosion that takes one block of a
+  space takes them all. Blocks that hold or do something, such as chests or string, can't share yet.
 - **Shared walls and ceilings.** A wall is split in quarters like the floor. Click a quarter of a side face, or of a
   vertical slab in the space, and torches, buttons, levers, end rods and the like hang there, several to a wall and
   beside whatever else is in the space. The same goes for ceilings, with hanging lanterns. A ladder takes a whole wall
@@ -94,6 +95,8 @@ Without a key held or switched on, clicks place blocks as they always have.
   gets a vertical slab, and every stairs a step, corner piece (upright stairs) and vertical step. They take their looks from the
   block itself, so modded blocks and resource packs work without extra files.
 - **No shape recipes.** Crafting and stonecutting recipes for shapes in a family are removed.
+- **One entry in the creative inventory.** A family is listed once, as its block: oak planks, with no oak stairs or
+  slab beside it. A family without a block is listed as its first shape. There is no Joinery tab.
 - **Stacking.** A picked-up shape joins a stack of its family you already carry, in that stack's shape. B covers the
   inventory, bundles, shulker boxes and an open container. It skips the held stack, the offhand, and anything renamed.
 

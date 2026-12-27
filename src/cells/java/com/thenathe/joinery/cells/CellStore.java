@@ -5,11 +5,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
-import java.util.function.UnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * The shared cells of one level's loaded chunks. Collision, light and drawing ask about every block they touch, so
@@ -19,7 +20,9 @@ import net.minecraft.world.level.ChunkPos;
 public final class CellStore {
     private static final int FILTER_BITS = 1 << 18;
     private static final int MOST_FENCES = 4096;
+    private static final int LAST_FENCES = 1 << 10;
     private static final long NOWHERE = Long.MIN_VALUE;
+    private static final AtomicInteger CHANGES = new AtomicInteger();
 
     /** By {@link #key}. */
     private final Map<Long, Cell> cells = new ConcurrentHashMap<>();
@@ -34,6 +37,7 @@ public final class CellStore {
     private final ChunkIndex torches = new ChunkIndex();
     /** The shapes of ordinary fences with posts around them, by {@link #key}. */
     private final Map<Long, Railed> fences = new ConcurrentHashMap<>();
+    private final Fence[] lastFences = new Fence[LAST_FENCES];
     private final MiniNet net = new MiniNet(this);
     /** Where this mod itself is changing a host block, so the change isn't taken for someone else's. */
     long changing = NOWHERE;
@@ -57,22 +61,56 @@ public final class CellStore {
         return get(pos.asLong());
     }
 
-    /** The shapes kept for an ordinary fence, once {@code renewed} has seen to it that they are still right. */
-    Railed besidePosts(BlockPos pos, UnaryOperator<Railed> renewed) {
-        long key = key(pos.asLong());
-        Railed known = fences.get(key);
-        Railed current = renewed.apply(known);
-        if (current != known) {
-            if (fences.size() >= MOST_FENCES) {
-                fences.clear();
-            }
-            fences.put(key, current);
+    /**
+     * What an ordinary fence at a place was last found to be: its shapes with rails, or none where no posts are near.
+     * It holds while the count of changes stands at what it was then.
+     */
+    record Fence(long place, BlockState state, int changes, Railed railed) {}
+
+    /** The last answer kept under the hash of a place, which may be that of another place. */
+    Fence fence(long place) {
+        return lastFences[(int) key(place) & LAST_FENCES - 1];
+    }
+
+    void keep(Fence fence) {
+        lastFences[(int) key(fence.place) & LAST_FENCES - 1] = fence;
+    }
+
+    /** The shapes kept for an ordinary fence, or null. Whoever asks sees to it that they are still right. */
+    Railed besidePosts(BlockPos pos) {
+        return fences.get(key(pos.asLong()));
+    }
+
+    void keepBesidePosts(BlockPos pos, Railed railed) {
+        if (fences.size() >= MOST_FENCES) {
+            fences.clear();
         }
-        return current;
+        fences.put(key(pos.asLong()), railed);
+    }
+
+    /**
+     * How many changes to blocks and shared spaces all worlds have seen, the client's and the server's alike. What was
+     * worked out from the surroundings of a place still holds while this stands still.
+     */
+    static int changes() {
+        return CHANGES.get();
+    }
+
+    /** To be called once a block or a chunk has changed, never before. */
+    public static void changed() {
+        CHANGES.incrementAndGet();
     }
 
     /** Stores a cell, or forgets the position when the cell is null or plain. */
     public void put(long pos, Cell cell) {
+        try {
+            keep(pos, cell);
+        } finally {
+            changed();
+        }
+    }
+
+    private void keep(long pos, Cell cell) {
         if (cell == null || cell.isPlain()) {
             if (cells.remove(key(pos)) != null) {
                 net.changed(pos);

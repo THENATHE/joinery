@@ -51,7 +51,10 @@ final class RailChecks {
             arrangement("a-run-that-turns", "4,4 12,4 20,4 28,12 28,20 28,28", "0-1 1-2 2-3 3-4 4-5"),
             arrangement("zigzag", "4,4 12,12 20,4 28,12", "0-1 1-2 2-3"),
             arrangement("a-row-in-one-direction", "4,4 12,4 20,4 28,4", "0-1 1-2 2-3"),
-            arrangement("too-far-apart", "4,4 28,4 8,40", ""));
+            arrangement("a-block-and-a-half-apart", "4,4 28,4", "0-1"),
+            arrangement("opposite-corners-of-two-blocks", "4,4 28,12", "0-1"),
+            arrangement("the-far-corners-over-a-corner", "12,12 28,28", "0-1"),
+            arrangement("too-far-apart", "4,4 36,4 8,40", ""));
 
     private static final Map<String, Block> KINDS = new LinkedHashMap<>();
 
@@ -98,6 +101,7 @@ final class RailChecks {
             kindRow++;
         }
         kindsThatMeet();
+        panesTwoHigh();
         fromBelowTheTop();
         nobodyGetsThrough();
         wallsUnderABlock();
@@ -201,6 +205,22 @@ final class RailChecks {
         lookAt(corner, () -> build(corner, posts, blocks::get));
         check("mixed", new Arrangement("kinds", posts, numbers("0-1 1-3", "-")), corner);
         qa.picture("rails-mixed-kinds");
+    }
+
+    /** Panes in quarters with the same above them, for packs that join the textures of panes that touch. */
+    private void panesTwoHigh() {
+        BlockPos corner = START.offset(-PITCH, 0, PITCH);
+        List<int[]> posts = numbers("4,4 12,4 20,4 28,12 28,20 24,40", ",");
+        lookAt(corner, () -> {
+            build(corner, posts, post -> Blocks.GLASS_PANE);
+            build(corner.above(), posts, post -> Blocks.GLASS_PANE);
+        });
+        qa.stand(corner.getX() + 0.2, -60, corner.getZ() + 2.6, 0, 0);
+        qa.look(corner.getX() + 1.2, -59.2, corner.getZ() + 0.5);
+        qa.picture("close-pane-two-high");
+        qa.stand(corner.getX() + 3.4, -60, corner.getZ() - 1.2, 0, 0);
+        qa.look(corner.getX() + 1.4, -59.2, corner.getZ() + 1);
+        qa.picture("close-pane-two-high-from-behind");
     }
 
     /** The same rails close up and from the side, where an open end or a missing corner would show. */

@@ -126,14 +126,36 @@ public record Fencing(BlockState middle, Set<Piece> hidden, List<Rail> rails) {
     /**
      * The shape of an ordinary fence, pane or wall that has a space to itself, with its rails to posts beside it. Null
      * where there are none around it, and its shape is the one the game gives it.
+     *
+     * <p>Every fence in the world asks this whenever something might bump into it, so the last answer for a place is
+     * kept for as long as no block has changed anywhere.
      */
     public static VoxelShape beside(BlockGetter level, BlockPos pos, BlockState state, boolean collision) {
-        if (!Posts.hasArms(state) || !(level instanceof CellLevel cells) || !cells.joinery$cells().mayHavePostsNear(pos)) {
+        if (!Posts.hasArms(state) || !(level instanceof CellLevel cells)) {
             return null;
         }
-        MiniLinks.View view = MiniLinks.View.near(level);
-        Railed railed = cells.joinery$cells().besidePosts(pos, known -> known != null && known.isCurrent(view, pos, state) ? known
-                : Railed.of(view, pos, state, List.of(new Piece(state, 0, 0, 0))));
+        CellStore store = cells.joinery$cells();
+        int changes = CellStore.changes();
+        long place = pos.asLong();
+        CellStore.Fence known = store.fence(place);
+        if (known == null || known.place() != place || known.state() != state || known.changes() != changes) {
+            known = new CellStore.Fence(place, state, changes, store.mayHavePostsNear(pos) ? railed(store, level, pos, state, changes) : null);
+            store.keep(known);
+        }
+        Railed railed = known.railed();
+        if (railed == null) {
+            return null;
+        }
         return collision ? railed.collision() : railed.outline();
+    }
+
+    private static Railed railed(CellStore store, BlockGetter level, BlockPos pos, BlockState state, int changes) {
+        MiniLinks.View view = MiniLinks.View.near(level);
+        Railed railed = store.besidePosts(pos);
+        if (railed == null || !railed.isCurrent(view, pos, state, changes)) {
+            railed = Railed.of(view, pos, state, List.of(new Piece(state, 0, 0, 0)));
+            store.keepBesidePosts(pos, railed);
+        }
+        return railed;
     }
 }

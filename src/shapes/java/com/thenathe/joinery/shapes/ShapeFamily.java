@@ -22,6 +22,11 @@ public final class ShapeFamily {
         return List.copyOf(items.keySet());
     }
 
+    /** The item the family is listed under: its block, or else its first shape in the picker's order. */
+    public Item first() {
+        return items.values().iterator().next();
+    }
+
     public Item get(ShapeKind kind) {
         return items.get(kind);
     }

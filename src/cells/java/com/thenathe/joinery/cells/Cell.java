@@ -188,10 +188,15 @@ public final class Cell {
     }
 
     private Railed railed(Geometry pieces, BlockGetter level, BlockPos pos) {
-        MiniLinks.View view = MiniLinks.View.near(level);
+        int changes = level instanceof CellLevel ? CellStore.changes() : Railed.UNCOUNTED;
         Railed known = railed;
-        if (known == null || !known.isCurrent(view, pos, pieces.host)) {
+        if (known != null && known.wasCurrentAt(pieces.host, changes)) {
+            return known;
+        }
+        MiniLinks.View view = MiniLinks.View.near(level);
+        if (known == null || !known.isCurrent(view, pos, pieces.host, changes)) {
             known = Railed.of(view, pos, pieces.host, pieces(pieces.host));
+            known.isCurrent(view, pos, pieces.host, changes);
             railed = known;
         }
         return known;

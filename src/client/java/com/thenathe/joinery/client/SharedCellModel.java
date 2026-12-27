@@ -72,13 +72,14 @@ final class SharedCellModel extends WrapperBlockStateModel {
         var models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
         MiniLinks.View view = ClientCells.view(level);
         Fencing fencing = Fencing.of(view, pos);
+        AsJoined joined = new AsJoined(level, view, pos, fencing);
         // The renderer shifts flowers and grass at random; pieces take that back to stand exactly in their slots.
         Vec3 shift = state.getOffset(pos);
         Piece shown = fencing.shown(host);
         if (shown == null) {
             // A wall that runs straight on is all rail.
         } else if (shown != host) {
-            emit(models.get(shown.state()), shown, shift, emitter, level, pos, random);
+            emit(models.get(shown.state()), shown, shift, emitter, level, joined.around(shown), pos, random);
         } else if (Mini.is(host)) {
             emitSmall(host, shift, emitter, level, pos, random);
         } else if (state.getBlock() instanceof RedstoneWireBlock) {
@@ -86,9 +87,9 @@ final class SharedCellModel extends WrapperBlockStateModel {
         } else if (cell.runsThroughAnotherPiece(state, host)) {
             emitDrawnIn(wrapped, host, shift, emitter, level, pos, random);
         } else if (host.isMoved() || !shift.equals(Vec3.ZERO)) {
-            emit(wrapped, host, shift, emitter, level, pos, random);
+            emit(wrapped, host, shift, emitter, level, seenBy(host, level, joined), pos, random);
         } else {
-            super.emitQuads(emitter, level, pos, state, random, cullTest);
+            super.emitQuads(emitter, seenBy(host, level, joined), pos, state, random, cullTest);
         }
         for (Piece part : cell.parts()) {
             if (fencing.shown(part) == null) {
@@ -102,10 +103,15 @@ final class SharedCellModel extends WrapperBlockStateModel {
             } else if (cell.runsThroughAnotherPiece(state, part)) {
                 emitDrawnIn(models.get(part.state()), part, shift, emitter, level, pos, random);
             } else {
-                emit(models.get(part.state()), part, shift, emitter, level, pos, random);
+                emit(models.get(part.state()), part, shift, emitter, level, seenBy(part, level, joined), pos, random);
             }
         }
-        PostArms.emit(fencing.rails(), emitter, level, pos, random);
+        PostArms.emit(fencing.rails(), emitter, joined, pos, random);
+    }
+
+    /** A fence, pane or wall sees the world as its rails join it; everything else sees it as it is. */
+    private static BlockAndTintGetter seenBy(Piece piece, BlockAndTintGetter level, AsJoined joined) {
+        return Posts.hasArms(piece.state()) ? joined.around(piece) : level;
     }
 
     /** How an ordinary fence, pane or wall stands with posts around it. Without rails for anything else. */
@@ -118,8 +124,10 @@ final class SharedCellModel extends WrapperBlockStateModel {
     private static void emitFence(Fencing fencing, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random,
             Predicate<Direction> cullTest) {
         BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(fencing.middle());
-        PieceDrawing.run(() -> model.emitQuads(emitter, level, pos, fencing.middle(), random, cullTest));
-        PostArms.emit(fencing.rails(), emitter, level, pos, random);
+        AsJoined joined = new AsJoined(level, ClientCells.view(level), pos, fencing);
+        Piece middle = new Piece(fencing.middle(), 0, 0, 0);
+        PieceDrawing.run(() -> model.emitQuads(emitter, joined.around(middle), pos, fencing.middle(), random, cullTest));
+        PostArms.emit(fencing.rails(), emitter, joined, pos, random);
     }
 
     /** The game's own dust in a shared space, with the strips up and down the steps around it. */
@@ -197,6 +205,12 @@ final class SharedCellModel extends WrapperBlockStateModel {
 
     private static void emit(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,
             BlockPos pos, RandomSource random) {
+        emit(model, piece, shift, emitter, level, level, pos, random);
+    }
+
+    /** Draws a piece in its place. {@code seen} is the world as its model is to find it, which for a fence isn't the world as it is. */
+    private static void emit(BlockStateModel model, Piece piece, Vec3 shift, QuadEmitter emitter, BlockAndTintGetter level,
+            BlockAndTintGetter seen, BlockPos pos, RandomSource random) {
         float x = (float) (piece.dx() / 16.0 - shift.x);
         float y = (float) (piece.dy() / 16.0 - shift.y);
         float z = (float) (piece.dz() / 16.0 - shift.z);
@@ -218,7 +232,7 @@ final class SharedCellModel extends WrapperBlockStateModel {
             }
             return true;
         });
-        PieceDrawing.run(() -> model.emitQuads(emitter, level, pos, piece.state(), random, DRAW_ALL_FACES));
+        PieceDrawing.run(() -> model.emitQuads(emitter, seen, pos, piece.state(), random, DRAW_ALL_FACES));
         emitter.popTransform();
     }
 

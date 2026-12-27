@@ -40,6 +40,8 @@ public final class Cells implements ModInitializer {
         // Small redstone looks at the cells of a chunk once they are loaded.
         MiniRedstone.register();
         ServerChunkEvents.CHUNK_UNLOAD.register(CellStorage::unload);
+        // A chunk comes and goes without any of its blocks changing, and not at the very moment the game says so.
+        ServerTickEvents.START_SERVER_TICK.register(server -> CellStore.changed());
         ServerTickEvents.END_LEVEL_TICK.register(Cells::settleOrphans);
         ServerTickEvents.END_LEVEL_TICK.register(Cells::removeStrayPorts);
         ServerTickEvents.END_LEVEL_TICK.register(Cells::lookAtLoaded);

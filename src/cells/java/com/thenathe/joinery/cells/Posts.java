@@ -29,8 +29,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * no third post that could join both is nearer to each of them than they are to each other. That goes for a post in a
  * quarter and an ordinary fence in the middle of its space as well as for two in quarters. It is the same seen from
  * either end and doesn't depend on any order. What is near enough always hangs together, by the shortest rails there
- * are: a square gets its four sides and nothing across, and no two rails cross. A rail runs straight where the posts
- * are in line and diagonally where they are not.
+ * are: a square gets its four sides and nothing across. Where two such rails would still cross, the shorter one stays,
+ * and neither if they are as long. A rail runs straight where the posts are in line and diagonally where they are not.
  *
  * <p>Two exceptions keep to what the game does. An ordinary fence beside a row of two posts holds its arm out
  * straight, to the middle of the rail between them. And a rail never runs through a space that neither of its posts
@@ -42,10 +42,17 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public final class Posts {
     /**
-     * How far apart two joined posts may stand, in sixteenths. The game's fences reach one block; the two more are for
-     * posts a block apart in neighbouring rows, and for a post and a fence that meet over the corner of a block.
+     * How far apart two joined posts may stand, in sixteenths. That is from one corner of two spaces side by side to
+     * the corner opposite: a block and a half along and half a block across.
      */
-    private static final int REACH = 18;
+    private static final int REACH = 26;
+    /**
+     * The same for an ordinary fence in the middle of its space. It only holds an arm out to a space with posts on its
+     * side of it, and those are no further away than this, also over the corner of a block.
+     */
+    private static final int MIDDLE_REACH = 18;
+    /** How many spaces away a post may stand and still decide about the rails of a space. */
+    static final int NEAR = 2;
     /** The middle of a wall seen from above, which a block over it has to cover for the wall to reach up to it. */
     private static final VoxelShape WALL_MIDDLE = Block.column(2, 0, 16);
 
@@ -96,7 +103,7 @@ public final class Posts {
         return state.getBlock() instanceof WallBlock;
     }
 
-    static boolean isInMiddle(Piece piece) {
+    public static boolean isInMiddle(Piece piece) {
         return hasArms(piece.state()) && !piece.isMoved();
     }
 
@@ -124,7 +131,7 @@ public final class Posts {
         return in(cell, host).stream().anyMatch(post -> post.dy() == 0 && towards(post, side) > 0 && joins(post.state(), fence));
     }
 
-    private static boolean hasArm(BlockState state, Direction side) {
+    public static boolean hasArm(BlockState state, Direction side) {
         return isWall(state) ? state.getValue(WallBlock.PROPERTY_BY_DIRECTION.get(side)) != WallSide.NONE
                 : state.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side));
     }
@@ -207,27 +214,75 @@ public final class Posts {
         return posts;
     }
 
-    /** The posts of a space and the eight around it, which is as far as a rail from that space can reach. */
+    /**
+     * The posts of a space and of those up to two away from it. A rail from the space reaches no further than the next
+     * one, but whether it is there also depends on the rails that might cross it, and those may lead one space on.
+     */
     static List<Post> near(MiniLinks.View view, BlockPos pos) {
         List<Post> near = new ArrayList<>();
-        for (int z = -1; z <= 1; z++) {
-            for (int x = -1; x <= 1; x++) {
+        for (int z = -NEAR; z <= NEAR; z++) {
+            for (int x = -NEAR; x <= NEAR; x++) {
                 near.addAll(standingIn(view, pos.offset(x, 0, z)));
             }
         }
         return near;
     }
 
-    /** The rule this class describes. {@code near} has to hold every post in reach of the first. */
+    /** The rule this class describes. {@code near} has to hold every post up to {@link #NEAR} spaces from the first. */
     static boolean areJoined(Post one, Post other, List<Post> near) {
-        return canJoin(one, other) && near.stream().noneMatch(third -> canJoin(one, third) && canJoin(third, other)
-                && Math.max(one.distance(third), third.distance(other)) < one.distance(other));
+        return isShortest(one, other, near) && !isCrossed(one, other, near);
+    }
+
+    /** Whether two posts can join and no third stands between them that both would sooner join. */
+    private static boolean isShortest(Post one, Post other, List<Post> near) {
+        if (!canJoin(one, other)) {
+            return false;
+        }
+        int distance = one.distance(other);
+        for (Post third : near) {
+            if (Math.max(one.distance(third), third.distance(other)) < distance && canJoin(one, third) && canJoin(third, other)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a rail between two other posts would cross this one and is no longer than it. The shorter rail stays, and
+     * of two that are as long neither does.
+     */
+    private static boolean isCrossed(Post one, Post other, List<Post> near) {
+        int distance = one.distance(other);
+        for (int first = 0; first < near.size(); first++) {
+            Post from = near.get(first);
+            if (side(one, other, from) == 0) {
+                continue;
+            }
+            for (int second = first + 1; second < near.size(); second++) {
+                Post to = near.get(second);
+                if (from.distance(to) <= distance && cross(one, other, from, to) && isShortest(from, to, near)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether two rails cross anywhere but at a post. */
+    static boolean cross(Post a, Post b, Post c, Post d) {
+        return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+    }
+
+    /** On which side of the line from one post to another a third stands, or 0 when it stands on it. */
+    private static int side(Post from, Post to, Post third) {
+        return Integer.signum((to.x() - from.x()) * (third.z() - from.z()) - (to.z() - from.z()) * (third.x() - from.x()));
     }
 
     /** Whether two posts would join if there were no others. */
     private static boolean canJoin(Post one, Post other) {
         int distance = one.distance(other);
-        if (distance == 0 || distance > REACH * REACH || one.piece.dy() != other.piece.dy() || !joins(one.piece.state(), other.piece.state())) {
+        int reach = one.isInMiddle() || other.isInMiddle() ? MIDDLE_REACH : REACH;
+        if (distance == 0 || distance > reach * reach || one.piece.dy() != other.piece.dy() || !joins(one.piece.state(), other.piece.state())) {
             return false;
         }
         Direction side = one.sideOf(other);

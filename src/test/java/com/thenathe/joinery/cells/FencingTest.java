@@ -122,12 +122,29 @@ class FencingTest {
         assertEquals(rails("12,20-20,12"), fences(20, 12, 12, 20).rails());
         assertEquals(rails("4,4-20,4"), fences(4, 4, 20, 4).rails());
         assertEquals(rails("4,4-20,12"), fences(4, 4, 20, 12).rails());
+        assertEquals(rails("4,4-28,4"), fences(4, 4, 28, 4).rails());
+    }
+
+    @Test
+    void theCornersFurthestApartInTwoSpacesSideBySideJoin() {
+        assertEquals(rails("4,4-28,12"), fences(4, 4, 28, 12).rails());
+        assertEquals(rails("4,12-28,4"), fences(4, 12, 28, 4).rails());
+        assertEquals(rails("4,4-12,28"), fences(4, 4, 12, 28).rails());
+        assertEquals(rails("12,12-28,28"), fences(12, 12, 28, 28).rails());
+    }
+
+    @Test
+    void ofTwoRailsAsLongThatWouldCrossNeitherIsThere() {
+        assertFalse(fences(12, 12, 28, 28, 12, 36, 28, 20).rails().contains("12,12-28,28"));
+        assertFalse(fences(12, 12, 28, 28, 12, 36, 28, 20).rails().contains("12,36-28,20"));
     }
 
     @Test
     void postsThatAreFarOrWouldCutThroughAnotherSpaceDoNot() {
-        assertEquals(rails(), fences(4, 4, 28, 4).rails());
-        assertEquals(rails(), fences(4, 4, 20, 20).rails());
+        assertEquals(rails(), fences(12, 4, 36, 4).rails());
+        assertEquals(rails(), fences(4, 4, 36, 4).rails());
+        assertEquals(rails(), fences(4, 4, 28, 20).rails());
+        assertEquals(rails(), fences(4, 4, 28, 28).rails());
         assertEquals(rails(), fences(12, 12, 28, 20).rails());
         assertEquals(rails(), fences(4, 4, 24, 8).rails());
     }
@@ -184,7 +201,7 @@ class FencingTest {
         assertEquals(rails(), ground.rails());
     }
 
-    /** However posts are strewn about, both ends agree, no order matters, no rails cross, and nothing near is left out. */
+    /** However posts are strewn about, both ends agree, no order matters, no rails cross, and nothing near is left out for no reason. */
     @Test
     void theRuleIsTheSameFromBothEndsAndLeavesNothingLoose() {
         Random random = new Random(26);
@@ -235,7 +252,10 @@ class FencingTest {
                 for (int other = 0; other < all.size(); other++) {
                     Post first = all.get(one);
                     Post second = all.get(other);
-                    if (Posts.areJoined(first, second, List.of(first, second))) {
+                    // Two posts that would join on their own only stay apart where a rail between others would cross theirs.
+                    boolean barred = all.stream().anyMatch(from -> all.stream().anyMatch(
+                            to -> Posts.cross(first, second, from, to) && Posts.areJoined(from, to, List.of(from, to))));
+                    if (Posts.areJoined(first, second, List.of(first, second)) && !barred) {
                         assertEquals(group[one], group[other], () -> first + " and " + second + " hang loose in " + ground.rails());
                     }
                 }
@@ -318,8 +338,8 @@ class FencingTest {
         BlockPos pos = new BlockPos(0, 64, 0);
         BlockState host = ground.block(pos);
         Railed railed = Railed.of(ground, pos, host, ground.cell(pos).pieces(host));
-        assertTrue(railed.isCurrent(ground, pos, host));
+        assertTrue(railed.isCurrent(ground, pos, host, Railed.UNCOUNTED));
         ground.with(Blocks.OAK_FENCE, 24, 24);
-        assertFalse(railed.isCurrent(ground, pos, host));
+        assertFalse(railed.isCurrent(ground, pos, host, Railed.UNCOUNTED));
     }
 }

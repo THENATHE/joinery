@@ -156,6 +156,7 @@ public final class JoineryQa implements FabricClientGameTest {
         createWorldScreen();
         openWorld();
         data();
+        creativeList();
         gallery();
         wheel();
         sharing();
@@ -387,6 +388,36 @@ public final class JoineryQa implements FabricClientGameTest {
             check("oak family", oak != null && oak.kinds().size() == 7, oak == null ? null : oak.kinds());
             ShapeFamily bricks = Shapes.familyOf(Items.BRICK_WALL);
             check("brick family", bricks != null && bricks.kinds().size() == 8, bricks == null ? null : bricks.kinds());
+        });
+    }
+
+    /** The creative inventory has each family once, and no tab of the mod's own. */
+    private void creativeList() {
+        context.runOnClient(client -> {
+            net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(
+                    client.player.connection.enabledFeatures(), false, client.level.registryAccess());
+            var tabs = net.minecraft.world.item.CreativeModeTabs.allTabs();
+            java.util.Set<net.minecraft.world.item.Item> listed = new java.util.HashSet<>();
+            java.util.Set<net.minecraft.world.item.Item> found = new java.util.HashSet<>();
+            for (var tab : tabs) {
+                tab.getDisplayItems().forEach(stack -> listed.add(stack.getItem()));
+                tab.getSearchTabDisplayItems().forEach(stack -> found.add(stack.getItem()));
+            }
+            var ownTabs = net.minecraft.core.registries.BuiltInRegistries.CREATIVE_MODE_TAB.keySet().stream()
+                    .filter(id -> id.getNamespace().equals(Shapes.MOD_ID)).toList();
+            check("the mod has no creative tab", ownTabs.isEmpty(), ownTabs);
+            for (net.minecraft.world.item.Item kept : List.of(Items.OAK_PLANKS, Items.COBBLESTONE, Items.STONE_BRICKS, Items.OAK_FENCE)) {
+                check("the creative inventory lists " + kept, listed.contains(kept) && found.contains(kept), "");
+            }
+            var parts = new ArrayList<>(listed);
+            parts.addAll(found);
+            parts.removeIf(item -> !Shapes.isReachedFromAnother(item));
+            check("and no shape that another listed item turns into", parts.isEmpty(), parts.stream().limit(8).toList());
+            long families = listed.stream().map(Shapes::familyOf).filter(java.util.Objects::nonNull).distinct().count();
+            // The game itself leaves the petrified oak slab out.
+            var missing = Shapes.generated().stream().map(shape -> Shapes.familyOf(shape.asItem()).first()).distinct()
+                    .filter(first -> !listed.contains(first) && first != Items.PETRIFIED_OAK_SLAB).toList();
+            check("every family is still listed once", families > 100 && missing.isEmpty(), families + " " + missing);
         });
     }
 

@@ -7,7 +7,6 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
@@ -34,13 +33,13 @@ final class PostArms {
 
     private PostArms() {}
 
-    static void emit(List<Rail> rails, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, RandomSource random) {
+    static void emit(List<Rail> rails, QuadEmitter emitter, AsJoined level, BlockPos pos, RandomSource random) {
         for (Rail rail : rails) {
             BlockState look = rail.look();
             emitter.pushTransform(quad -> shape(quad, rail, look));
             random.setSeed(look.getSeed(pos));
             var model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(look);
-            PieceDrawing.run(() -> model.emitQuads(emitter, level, pos, look, random, direction -> false));
+            PieceDrawing.run(() -> model.emitQuads(emitter, level.around(rail), pos, look, random, direction -> false));
             emitter.popTransform();
         }
     }
@@ -53,8 +52,9 @@ final class PostArms {
         boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
         float postEdge = (float) (positive ? post.max(side.getAxis()) : post.min(side.getAxis()));
         float half = (float) rail.length() / 32;
-        if (rail.isDiagonal()) {
-            // The arms of panes end at the edge of the post. Turned, they would leave a gap there.
+        if (rail.isDiagonal() || half > ARM) {
+            // The arms of panes end at the edge of the post. Turned, they would leave a gap there. And an arm is only
+            // half a block long, so a longer rail would leave one half way.
             stretch(quad, axis, postEdge, half);
         }
         // A short rail has the outer end of the arm, so that the joint half way looks like that between two blocks.

@@ -7,19 +7,18 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.registry.RegistryEntryAddedCallback;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SlabBlock;
@@ -37,6 +36,8 @@ public final class Shapes implements ModInitializer {
     private static final Map<Block, List<ShapeBlock>> GENERATED_BY_SOURCE = new IdentityHashMap<>();
     private static volatile Map<Item, ShapeFamily> families;
 
+    private static final Identifier AFTER_OTHER_MODS = id("after_other_mods");
+
     public static Identifier id(String path) {
         return Identifier.fromNamespaceAndPath(MOD_ID, path);
     }
@@ -50,11 +51,11 @@ public final class Shapes implements ModInitializer {
         // Mods that load later register their slabs and stairs after this one has run.
         RegistryEntryAddedCallback.event(BuiltInRegistries.BLOCK).register((rawId, id, block) -> generateFor(id, block));
 
-        Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("shapes"), FabricCreativeModeTab.builder()
-                .title(Component.translatable("itemGroup.joinery.shapes"))
-                .icon(() -> new ItemStack(GENERATED.isEmpty() ? Items.OAK_STAIRS : GENERATED.getFirst().asItem()))
-                .displayItems((parameters, output) -> GENERATED.forEach(output::accept))
-                .build());
+        CreativeModeTabEvents.MODIFY_OUTPUT_ALL.addPhaseOrdering(Event.DEFAULT_PHASE, AFTER_OTHER_MODS);
+        CreativeModeTabEvents.MODIFY_OUTPUT_ALL.register(AFTER_OTHER_MODS, (tab, output) -> {
+            output.getDisplayStacks().removeIf(stack -> isReachedFromAnother(stack.getItem()));
+            output.getSearchTabStacks().removeIf(stack -> isReachedFromAnother(stack.getItem()));
+        });
         CopperShapes.register();
         ShapeNetworking.register();
         // By now every mod has said how its blocks burn.
@@ -125,6 +126,15 @@ public final class Shapes implements ModInitializer {
             families = known;
         }
         return known.get(item);
+    }
+
+    /**
+     * Whether the creative inventory leaves an item out: a family is listed once, as its block,
+     * or as its first shape when it has no block. The other shapes are a key press away.
+     */
+    public static boolean isReachedFromAnother(Item item) {
+        ShapeFamily family = familyOf(item);
+        return family != null && family.first() != item;
     }
 
     private static Map<Item, ShapeFamily> findFamilies() {

@@ -2,6 +2,7 @@ package com.thenathe.joinery.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.thenathe.joinery.cells.CellNetworking;
+import com.thenathe.joinery.cells.CellStore;
 import com.thenathe.joinery.config.SettingsNetworking;
 import com.thenathe.joinery.shapes.CopperShapes;
 import com.thenathe.joinery.shapes.ShapeFamily;
@@ -60,6 +61,8 @@ public final class JoineryClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(CellNetworking.Mining.TYPE, (payload, context) -> PieceMining.otherMines(payload));
         ClientPlayNetworking.registerGlobalReceiver(SettingsNetworking.Sync.TYPE, (payload, context) -> JoinerySettings.received(payload));
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> ClientCells.unload(level, chunk.getPos()));
+        // Chunks arrive whole, without any one block changing.
+        ClientTickEvents.START_CLIENT_TICK.register(client -> CellStore.changed());
 
         ModelLoadingPlugin.register(new JoineryModels());
         LevelRenderEvents.COLLECT_SUBMITS.register(PlacementGhost::submit);
