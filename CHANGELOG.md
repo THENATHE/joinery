@@ -4,8 +4,9 @@
 
 - The building frame, a new item made of any shulker box and scaffolding; it keeps the box's contents. A right-click places a random block from inside, more often the more there is of it.
 - The shape key sets which shape a frame places; blocks without that shape are left out. The entry with the X puts the frame down as a shulker box to refill. Sneaking changes nothing.
-- The ghost shows the block a frame places next.
-- With Vanilla+ Features, a frame opens from the inventory like a shulker box.
+- The ghost shows the block a frame places next, wherever the ghost is set to show.
+- A dispenser puts a frame down as it does a shulker box. Hoppers and comparators treat a frame that was put down as a shulker box.
+- With Vanilla+ Features, a frame 1.4.0 or newer, a frame opens from the inventory like a shulker box and can be made from a Turtle Shell Box.
 
 ## 0.8.2+26.4
 

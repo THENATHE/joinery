@@ -102,11 +102,12 @@ Without a key held or switched on, clicks place blocks as they always have.
   inventory, bundles, shulker boxes and an open container. It skips the held stack, the offhand, and anything renamed.
 - **Building frame.** A shulker box and scaffolding make a building frame, with whatever was in the box. Hold it and
   right-click: it places a block picked at random from inside, more often the more there is of it, so mixed walls and
-  paths mix themselves. The ghost shows which block comes next. Hold V to have everything placed as stairs, slabs or
+  paths mix themselves. The ghost shows which block comes next wherever it is set to show: with shared placing as it comes, or for
+  every click with "Visual building helper". Hold V to have everything placed as stairs, slabs or
   any other shape; blocks without that shape are left out. Choose the entry with the X to put the frame itself down,
   open it like a shulker box and refill it, then break it to take it along. Sneaking changes nothing. It works with
-  shared placing, and with [Vanilla+ Features](https://github.com/THENATHE/vanilla-plus-features) it opens from the
-  inventory and can be made from a Turtle Shell Box.
+  shared placing, and with [Vanilla+ Features](https://github.com/THENATHE/vanilla-plus-features) 1.4.0 or newer it
+  opens from the inventory under its own name and can be made from a Turtle Shell Box.
 - **Copper.** Copper shapes weather, wax and scrape like the copper they are made of, also inside a shared space. Tools
   and honeycomb change the piece you point at.
 - **Frames and paintings off the grid.** Item frames go anywhere on a surface, such as between blocks, on a slab or on
@@ -159,7 +160,8 @@ that protect land there need nothing extra.
 With [Jade](https://modrinth.com/mod/jade) installed, its box names the piece you are looking at in a shared space. Jade is optional.
 
 **Before removing the mod:** the new shapes and the extra pieces in shared spaces disappear from the world with
-it, and frames and paintings hung off the grid move back to it or drop.
+it, building frames disappear with everything in them, carried or put down, and frames and paintings hung off the
+grid move back to it or drop. Empty your building frames first.
 
 ## Building
 
