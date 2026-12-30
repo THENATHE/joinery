@@ -50,22 +50,26 @@ public final class JoineryQa implements FabricClientGameTest {
             context.getInput().resizeWindow(1280, 720);
             if ("remote-light".equals(System.getProperty("joinery.qa.scenario"))) {
                 remoteLight();
+                leaveServer();
                 write();
                 return;
             }
             if ("remote-helper".equals(System.getProperty("joinery.qa.scenario"))) {
                 remoteHelper();
+                leaveServer();
                 write();
                 return;
             }
             if ("remote-frames".equals(System.getProperty("joinery.qa.scenario"))) {
                 joinServer();
                 new FrameChecks(this).remote();
+                leaveServer();
                 write();
                 return;
             }
             if ("operator".equals(System.getProperty("joinery.qa.scenario"))) {
                 operator();
+                leaveServer();
                 write();
                 return;
             }
@@ -344,6 +348,14 @@ public final class JoineryQa implements FabricClientGameTest {
         for (int tick = 0; tick < 600 && !context.computeOnClient(client -> client.player != null && client.gui.screen() == null); tick++) {
             context.waitTick();
         }
+    }
+
+    /** A run that ends while its client is still on a server counts as failed, whatever its checks found. */
+    private void leaveServer() {
+        context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE));
+        context.waitTicks(5);
+        context.setScreen(() -> new net.minecraft.client.gui.screens.TitleScreen());
+        context.waitTicks(5);
     }
 
     /** On a dedicated server where the player isn't an operator yet: becoming one opens the world rules at once. */
