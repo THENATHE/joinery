@@ -16,6 +16,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.BlockItem;
@@ -24,6 +25,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -132,6 +135,30 @@ class FrameContentsTest {
             frame.remove(DataComponents.CUSTOM_NAME);
             assertNotEquals("Some other box", frame.getHoverName().getString());
         }
+    }
+
+    /** Vanilla+ Features makes its Turtle Shell Box this way: a green box told apart by data, a name and a model. */
+    @Test
+    void aBoxMarkedByAnotherModMakesAPlainFrame() {
+        ItemStack box = new ItemStack(Items.DYED_SHULKER_BOX.pick(DyeColor.GREEN));
+        ItemContainerContents contents = ItemContainerContents.fromItems(List.of(new ItemStack(Items.MOSS_BLOCK, 3)));
+        CompoundTag marker = new CompoundTag();
+        marker.put("vanilla_plus_features:turtle_shell_box", new CompoundTag());
+        box.set(DataComponents.CONTAINER, contents);
+        box.set(DataComponents.CUSTOM_DATA, CustomData.of(marker));
+        box.set(DataComponents.ITEM_NAME, Component.literal("Turtle Shell Box"));
+        box.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of(), List.of(), List.of("vanilla_plus_features:turtle_shell_box"), List.of()));
+        ItemStack plain = new ItemStack(Items.DYED_SHULKER_BOX.pick(DyeColor.BROWN));
+        FrameRecipe recipe = new FrameRecipe(new ShapelessRecipe(new Recipe.CommonInfo(true),
+                new CraftingRecipe.CraftingBookInfo(CraftingBookCategory.EQUIPMENT, ""), ItemStackTemplate.fromNonEmptyStack(plain),
+                List.of(Ingredient.of(box.getItem()), Ingredient.of(Items.SCAFFOLDING))));
+        CraftingInput input = CraftingInput.of(2, 1, List.of(box, new ItemStack(Items.SCAFFOLDING)));
+        assertTrue(recipe.matches(input, null));
+        ItemStack frame = recipe.assemble(input);
+        assertEquals(contents, frame.get(DataComponents.CONTAINER));
+        // Nothing of the other mod's box is left on it, so nothing takes the frame for one.
+        plain.set(DataComponents.CONTAINER, contents);
+        assertTrue(ItemStack.matches(plain, frame), frame.getComponentsPatch().toString());
     }
 
     @Test
