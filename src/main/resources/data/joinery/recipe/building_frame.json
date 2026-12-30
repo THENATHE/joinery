@@ -1,0 +1,11 @@
+{
+    "type": "joinery:building_frame",
+    "category": "equipment",
+    "ingredients": [
+        "#minecraft:shulker_boxes",
+        "minecraft:scaffolding"
+    ],
+    "result": {
+        "id": "joinery:building_frame"
+    }
+}

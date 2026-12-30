@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.thenathe.joinery.cells.CellNetworking;
 import com.thenathe.joinery.cells.CellStore;
 import com.thenathe.joinery.config.SettingsNetworking;
+import com.thenathe.joinery.frame.BuildingFrame;
 import com.thenathe.joinery.shapes.CopperShapes;
 import com.thenathe.joinery.shapes.ShapeFamily;
 import com.thenathe.joinery.shapes.ShapeNetworking;
@@ -98,6 +99,10 @@ public final class JoineryClient implements ClientModInitializer {
             client.gui.setScreen(JoinerySettings.create(null));
         }
         while (SHAPE.consumeClick()) {
+            if (client.player.getMainHandItem().is(BuildingFrame.ITEM)) {
+                BuildingFrameWheel.open(client, KeyMappingHelper.getBoundKeyOf(SHAPE));
+                continue;
+            }
             ShapeFamily family = Shapes.familyOf(client.player.getMainHandItem().getItem());
             if (family != null && client.gui.screen() == null && !client.player.isSpectator()) {
                 client.gui.setScreen(ShapeWheelScreen.forShapes(family, client.player.getMainHandItem().getItem(),

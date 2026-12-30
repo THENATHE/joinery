@@ -1,0 +1,27 @@
+{
+    "type": "minecraft:block",
+    "pools": [
+        {
+            "rolls": 1,
+            "entries": [
+                {
+                    "type": "minecraft:item",
+                    "name": "joinery:building_frame",
+                    "modifier": {
+                        "type": "minecraft:copy_components",
+                        "source": "block_entity",
+                        "include": [
+                            "minecraft:custom_name",
+                            "minecraft:container",
+                            "minecraft:lock",
+                            "minecraft:container_loot",
+                            "joinery:frame_shape",
+                            "joinery:frame_roll"
+                        ]
+                    }
+                }
+            ]
+        }
+    ],
+    "random_sequence": "joinery:blocks/building_frame"
+}

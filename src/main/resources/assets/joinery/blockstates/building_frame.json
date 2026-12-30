@@ -1,0 +1,7 @@
+{
+    "variants": {
+        "": {
+            "model": "joinery:block/building_frame"
+        }
+    }
+}
