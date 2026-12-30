@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0+26.4
+
+- The building frame, a new item made of any shulker box and scaffolding; it keeps the box's contents. A right-click places a random block from inside, more often the more there is of it.
+- The shape key sets which shape a frame places; blocks without that shape are left out. The entry with the X puts the frame down as a shulker box to refill. Sneaking changes nothing.
+- The ghost shows the block a frame places next.
+- With Vanilla+ Features, a frame opens from the inventory like a shulker box.
+
 ## 0.8.2+26.4
 
 - Fences, panes, bars and walls in quarters join every post of their kind within reach: straight where they are in line, diagonally where they are not. That goes for posts in the same space, over the border to the next one and over the corner of four blocks. The furthest that join are the opposite corners of two spaces side by side, a block and a half along and half a block across.

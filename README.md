@@ -12,6 +12,7 @@ All of them can be changed under Options > Controls > Joinery.
 | Left Alt (hold) | Place into a shared space, or hang a frame or painting off the grid. A ghost shows where it goes. |
 | J | Turns the same thing on or off without holding a key. |
 | V (hold) | Change the shape of the held stack. Point at a shape and let go, or scroll to step through them. |
+| V (hold), holding a building frame | Choose the shape the frame places, or the entry with the X to put the frame itself down. |
 | V (hold), holding a painting | Choose the size of the paintings you hang, or Auto for the largest that fits. |
 | Sneak + use on an item frame, empty hand, with Left Alt or J | Make the frame invisible, or visible again. |
 | B | Turn all carried shapes back into blocks and stack them. |
@@ -99,7 +100,13 @@ Without a key held or switched on, clicks place blocks as they always have.
   slab beside it. A family without a block is listed as its first shape. There is no Joinery tab.
 - **Stacking.** A picked-up shape joins a stack of its family you already carry, in that stack's shape. B covers the
   inventory, bundles, shulker boxes and an open container. It skips the held stack, the offhand, and anything renamed.
-
+- **Building frame.** A shulker box and scaffolding make a building frame, with whatever was in the box. Hold it and
+  right-click: it places a block picked at random from inside, more often the more there is of it, so mixed walls and
+  paths mix themselves. The ghost shows which block comes next. Hold V to have everything placed as stairs, slabs or
+  any other shape; blocks without that shape are left out. Choose the entry with the X to put the frame itself down,
+  open it like a shulker box and refill it, then break it to take it along. Sneaking changes nothing. It works with
+  shared placing, and with [Vanilla+ Features](https://github.com/THENATHE/vanilla-plus-features) it opens from the
+  inventory and can be made from a Turtle Shell Box.
 - **Copper.** Copper shapes weather, wax and scrape like the copper they are made of, also inside a shared space. Tools
   and honeycomb change the piece you point at.
 - **Frames and paintings off the grid.** Item frames go anywhere on a surface, such as between blocks, on a slab or on
@@ -165,6 +172,7 @@ it, and frames and paintings hung off the grid move back to it or drop.
 - Carpets under other blocks: idea by Dooji (Underlay)
 - Frames and paintings anywhere on a surface: idea by tazer (Offgrid)
 - One item per block family with switchable shapes: idea by tazer (Clutter No More)
+- A box that builds with a random block from inside: idea by ukrech (Building Frames)
 - Small redstone follows [Alternate Current](https://github.com/SpaceWalkerRS/alternate-current) by Space Walker (MIT) in
   how it works, which does the same for the game's own dust: lines are linked to the lines they are joined to, a whole
   network is settled in one pass from a queue sorted by strength, each line changes once, and each block around the
