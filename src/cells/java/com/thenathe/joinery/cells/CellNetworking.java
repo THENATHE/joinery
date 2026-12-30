@@ -1,5 +1,6 @@
 package com.thenathe.joinery.cells;
 
+import com.thenathe.joinery.frame.BuildingFrame;
 import com.thenathe.joinery.shapes.BuildRights;
 import com.thenathe.joinery.shapes.Shapes;
 import java.util.ArrayList;
@@ -149,7 +150,8 @@ public final class CellNetworking {
 
     private static void place(ServerPlayer player, InteractionHand hand, BlockHitResult hit, boolean auto, boolean smallRedstone) {
         ServerLevel level = player.level();
-        ItemStack stack = player.getItemInHand(hand);
+        ItemStack held = player.getItemInHand(hand);
+        ItemStack stack = BuildingFrame.stackToPlace(held);
         if (!BuildRights.mayUse(player, hit) || !stack.isItemEnabled(level.enabledFeatures())
                 || !BuildRights.mayChange(player, SharePlan.targetOf(hit))) {
             return;
@@ -162,6 +164,7 @@ public final class CellNetworking {
         if (((BlockItem) stack.getItem()).place(new SharedPlacement(player, hand, stack, hit, plan)).consumesAction()) {
             CriteriaTriggers.PLACED_BLOCK.trigger(player, plan.pos(), used);
             BuildRights.noteUse(player, hit.getBlockPos(), used);
+            BuildingFrame.placedOne(player, held);
         }
     }
 

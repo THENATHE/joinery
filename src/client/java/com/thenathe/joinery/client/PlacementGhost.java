@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import com.thenathe.joinery.cells.mixin.BlockItemInvoker;
 import com.thenathe.joinery.cells.Sharing;
+import com.thenathe.joinery.frame.BuildingFrame;
 import com.thenathe.joinery.shapes.ShapeBlock;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +45,7 @@ public final class PlacementGhost {
 
     /** The shared placement a click would make now, or null when the click should act as it normally does. */
     private static SharePlan plan(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
-        ItemStack stack = player.getItemInHand(hand);
+        ItemStack stack = BuildingFrame.stackToPlace(player.getItemInHand(hand));
         if (player.isSpectator() || !player.mayBuild() || hit.getType() != HitResult.Type.BLOCK) {
             return null;
         }
@@ -91,7 +92,7 @@ public final class PlacementGhost {
 
     /** What the game itself would put down for the held block: the ghost for a click that isn't a shared one. */
     private static List<GhostPart> ordinaryPlacement(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {
-        ItemStack stack = player.getItemInHand(hand);
+        ItemStack stack = BuildingFrame.stackToPlace(player.getItemInHand(hand));
         if (player.isSpectator() || !player.mayBuild() || hit.getType() != HitResult.Type.BLOCK) {
             return List.of();
         }
@@ -113,7 +114,7 @@ public final class PlacementGhost {
             return List.of();
         }
         for (InteractionHand hand : InteractionHand.values()) {
-            GhostWhen when = ghostFor(client.player.getItemInHand(hand));
+            GhostWhen when = ghostFor(BuildingFrame.stackToPlace(client.player.getItemInHand(hand)));
             if (when == null) {
                 continue;
             }

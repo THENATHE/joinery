@@ -1,0 +1,15 @@
+{
+    "parent": "minecraft:recipes/root",
+    "criteria": {
+        "has_box": {
+            "trigger": "minecraft:inventory_changed",
+            "conditions": { "items": [{ "items": "#minecraft:shulker_boxes" }] }
+        },
+        "has_the_recipe": {
+            "trigger": "minecraft:recipe_unlocked",
+            "conditions": { "recipes": "joinery:building_frame" }
+        }
+    },
+    "requirements": [["has_the_recipe", "has_box"]],
+    "rewards": { "recipes": ["joinery:building_frame"] }
+}

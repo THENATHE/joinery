@@ -11,7 +11,8 @@
         "LevelExtractorMixin",
         "LevelRendererMixin",
         "MultiPlayerGameModeMixin",
-        "PaintingRendererMixin"
+        "PaintingRendererMixin",
+        "ShulkerBoxRendererMixin"
     ],
     "injectors": { "defaultRequire": 1 }
 }
