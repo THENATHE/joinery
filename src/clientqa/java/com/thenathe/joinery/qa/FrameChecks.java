@@ -620,6 +620,9 @@ final class FrameChecks {
         qa.context.waitTicks(10);
         boolean open = server(player -> player.containerMenu instanceof ShulkerBoxMenu && player.containerMenu.getSlot(1).getItem().is(Items.ANDESITE));
         qa.check("Vanilla+ Features opens a frame from the inventory", open, server(player -> player.containerMenu.getClass().getName()));
+        // Vanilla+ Features 1.3.3 calls it "Shulker Box"; its 1.4.0 gives another mod's box its own name.
+        String title = qa.context.computeOnClient(client -> client.gui.screen() == null ? "" : client.gui.screen().getTitle().getString());
+        qa.check("under its own name", title.equals("Building Frame"), title);
         qa.picture("frame-open-from-inventory");
         server(player -> {
             player.containerMenu.getSlot(2).set(new ItemStack(Items.BRICKS, 5));
