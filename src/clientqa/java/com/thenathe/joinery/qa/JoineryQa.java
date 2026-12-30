@@ -58,6 +58,12 @@ public final class JoineryQa implements FabricClientGameTest {
                 write();
                 return;
             }
+            if ("remote-frames".equals(System.getProperty("joinery.qa.scenario"))) {
+                joinServer();
+                new FrameChecks(this).remote();
+                write();
+                return;
+            }
             if ("operator".equals(System.getProperty("joinery.qa.scenario"))) {
                 operator();
                 write();
@@ -108,6 +114,13 @@ public final class JoineryQa implements FabricClientGameTest {
             if ("rails".equals(System.getProperty("joinery.qa.scenario"))) {
                 openWorld();
                 new RailChecks(this).run();
+                game.close();
+                write();
+                return;
+            }
+            if ("frames".equals(System.getProperty("joinery.qa.scenario"))) {
+                openWorld();
+                new FrameChecks(this).run();
                 game.close();
                 write();
                 return;
@@ -186,6 +199,7 @@ public final class JoineryQa implements FabricClientGameTest {
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("litelights")) {
             withLiteLights();
         }
+        new FrameChecks(this).run();
         settings();
         helperRound();
         stand(3.5, -60, -8.5, -90, 30);
@@ -360,7 +374,7 @@ public final class JoineryQa implements FabricClientGameTest {
     }
 
     /** Hands commands to the dedicated server's console and gives it time to run them. */
-    private void console(String... commands) {
+    void console(String... commands) {
         try {
             Files.writeString(Path.of(System.getProperty("joinery.qa.serverDir"), "console-command.txt"), String.join("\n", commands) + "\n");
         } catch (java.io.IOException problem) {
