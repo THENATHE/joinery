@@ -183,4 +183,5 @@ grid move back to it or drop. Empty your building frames first.
   permission from its author, L4stIdi0t: its colours, measurements and the way its panels and controls are drawn are
   closely modelled on that library. No files or assets from those mods are included.
 
-Joinery is written from scratch and contains no code or art from these mods. MIT licensed, see [LICENSE](LICENSE).
+Apart from the House look, which follows VoxelSprout UI as closely as described above, Joinery is written from scratch
+and contains no code or art from these mods. MIT licensed, see [LICENSE](LICENSE).
