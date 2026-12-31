@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1+26.4
+
+- Joinery has an icon in mod lists. It is drawn by `tools/icon.py`.
+- The mod's credits name ukrech (the idea of Building Frames) and L4stIdi0t (the menu styling of VoxelSprout UI, with permission).
+- Nothing in play changes.
+
 ## 0.9.0+26.4
 
 - The building frame, a new item made of any shulker box and scaffolding; it keeps the box's contents. A right-click places a random block from inside, more often the more there is of it.
